@@ -1,0 +1,251 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1">
+    <title>LegacyStrike</title>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        html, body {
+            height: 100%;
+            font-family: 'Segoe UI', 'Arial', sans-serif;
+        }
+
+        body {
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            background: #0b0b0b;
+            background-image: url('https://images.gamebanana.com/img/ss/mods/sgi_common_thumbs_5b634b3632ff5_530.webp');
+            background-size: cover;
+            background-position: center;
+            background-repeat: no-repeat;
+            position: relative;
+            color: #fff;
+            padding: 1.5rem;
+        }
+
+        body::before {
+            content: '';
+            position: absolute;
+            inset: 0;
+            background: rgba(0, 0, 0, 0.60);
+            z-index: 0;
+        }
+
+        main {
+            position: relative;
+            z-index: 1;
+            max-width: 820px;
+            width: 100%;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            text-align: center;
+            gap: 1.8rem;
+            padding: 2rem 1rem;
+        }
+
+        #logo {
+            font-size: 4.8rem;
+            font-weight: 900;
+            letter-spacing: 4px;
+            text-transform: uppercase;
+            background: linear-gradient(135deg, #f0c040, #d4a020);
+            -webkit-background-clip: text;
+            -webkit-text-fill-color: transparent;
+            filter: drop-shadow(0 4px 20px rgba(0, 0, 0, 0.8));
+            line-height: 1.1;
+        }
+
+        #logo small {
+            font-size: 1.8rem;
+            display: block;
+            font-weight: 300;
+            letter-spacing: 6px;
+            background: linear-gradient(135deg, #e0e0e0, #a0a0a0);
+            -webkit-background-clip: text;
+            -webkit-text-fill-color: transparent;
+            text-shadow: none;
+        }
+
+        .description {
+            max-width: 720px;
+            font-size: 1.05rem;
+            line-height: 1.7;
+            color: #e8e8e8;
+            background: rgba(0, 0, 0, 0.55);
+            padding: 1.4rem 2rem;
+            border-radius: 14px;
+            border-left: 5px solid #f0c040;
+            backdrop-filter: blur(3px);
+            box-shadow: 0 8px 32px rgba(0, 0, 0, 0.6);
+        }
+
+        .description strong {
+            color: #f0c040;
+            font-weight: 700;
+        }
+
+        .description .highlight {
+            color: #ffd966;
+        }
+
+        .actions {
+            display: flex;
+            flex-wrap: wrap;
+            justify-content: center;
+            align-items: center;
+            gap: 1.2rem 2rem;
+            margin-top: 0.2rem;
+        }
+
+        .discord-link {
+            display: inline-flex;
+            align-items: center;
+            gap: 0.5rem;
+            color: #fff;
+            font-size: 1.2rem;
+            font-weight: 600;
+            text-decoration: none;
+            padding: 0.5rem 1.2rem;
+            border-radius: 40px;
+            background: rgba(88, 101, 242, 0.15);
+            backdrop-filter: blur(2px);
+            border: 1.5px solid rgba(88, 101, 242, 0.4);
+            transition: background 0.25s ease, transform 0.2s ease, box-shadow 0.25s ease;
+            box-shadow: 0 4px 16px rgba(0, 0, 0, 0.4);
+        }
+
+        .discord-link:hover {
+            background: rgba(88, 101, 242, 0.30);
+            transform: scale(1.04);
+            box-shadow: 0 6px 28px rgba(88, 101, 242, 0.35);
+        }
+
+        .discord-link svg {
+            width: 1.8rem;
+            height: 1.8rem;
+            fill: #fff;
+            flex-shrink: 0;
+        }
+
+        .github-link {
+            display: inline-flex;
+            align-items: center;
+            gap: 0.5rem;
+            color: #fff;
+            font-size: 1.1rem;
+            font-weight: 500;
+            text-decoration: none;
+            padding: 0.5rem 1.2rem;
+            border-radius: 40px;
+            background: rgba(255, 255, 255, 0.06);
+            backdrop-filter: blur(2px);
+            border: 1.5px solid rgba(255, 255, 255, 0.15);
+            transition: background 0.25s ease, transform 0.2s ease, box-shadow 0.25s ease;
+            box-shadow: 0 4px 16px rgba(0, 0, 0, 0.4);
+        }
+
+        .github-link:hover {
+            background: rgba(255, 255, 255, 0.14);
+            transform: scale(1.04);
+            box-shadow: 0 6px 28px rgba(255, 255, 255, 0.10);
+        }
+
+        .github-link svg {
+            width: 1.8rem;
+            height: 1.8rem;
+            fill: #fff;
+            flex-shrink: 0;
+        }
+
+        .footer {
+            color: rgba(255, 255, 255, 0.45);
+            font-size: 0.85rem;
+            letter-spacing: 1px;
+            margin-top: 0.2rem;
+        }
+
+        @media (max-width: 700px) {
+            #logo {
+                font-size: 3.2rem;
+            }
+            #logo small {
+                font-size: 1.3rem;
+            }
+            .description {
+                font-size: 0.95rem;
+                padding: 1rem 1.2rem;
+            }
+            .actions {
+                gap: 0.8rem 1.2rem;
+            }
+            .discord-link,
+            .github-link {
+                font-size: 1rem;
+                padding: 0.4rem 1rem;
+            }
+            .discord-link svg,
+            .github-link svg {
+                width: 1.5rem;
+                height: 1.5rem;
+            }
+        }
+
+        @media (max-width: 450px) {
+            #logo {
+                font-size: 2.4rem;
+            }
+            #logo small {
+                font-size: 1rem;
+            }
+            .description {
+                font-size: 0.85rem;
+                padding: 0.8rem 1rem;
+            }
+        }
+    </style>
+</head>
+<body>
+    <main>
+        <div id="logo">
+            LegacyStrike
+            <small>competitive FPS</small>
+        </div>
+
+        <div class="description">
+            <strong>LegacyStrike</strong> is a competitive FPS bridging <span class="highlight">CS 1.6</span> and <span class="highlight">CS:GO</span>.
+            As a spiritual remake of 1.6, it preserves raw gunplay while integrating modern QoL,
+            visual clarity, and competitive structure.<br><br>
+            <strong>Engine:</strong> C++ with a custom OpenGL renderer &bull;
+            <strong>Servers:</strong> dedicated &bull;
+            <strong>Netcode:</strong> 128‑tick
+        </div>
+
+        <div class="actions">
+            <a href="#" class="discord-link" title="Join us on Discord!">
+                <svg viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg">
+                    <path d="M20.317 4.37a19.79 19.79 0 0 0-4.885-1.515a.074.074 0 0 0-.079.037c-.21.375-.444.864-.608 1.25a18.27 18.27 0 0 0-5.487 0a12.64 12.64 0 0 0-.617-1.25a.077.077 0 0 0-.079-.037A19.736 19.736 0 0 0 3.677 4.37a.07.07 0 0 0-.032.027C.533 9.046-.32 13.58.099 18.057a.082.082 0 0 0 .031.057a19.9 19.9 0 0 0 5.993 3.03a.078.078 0 0 0 .084-.028c.462-.63.874-1.295 1.226-1.994a.076.076 0 0 0-.041-.106a13.107 13.107 0 0 1-1.872-.892a.077.077 0 0 1-.008-.128c.126-.094.252-.192.372-.292a.074.074 0 0 1 .077-.01c3.928 1.793 8.18 1.793 12.062 0a.074.074 0 0 1 .078.01c.12.099.245.198.372.292a.077.077 0 0 1-.006.127a12.56 12.56 0 0 1-1.873.892a.077.077 0 0 0-.041.107c.36.698.772 1.362 1.225 1.993a.076.076 0 0 0 .084.028a19.839 19.839 0 0 0 6.002-3.03a.077.077 0 0 0 .032-.054c.5-5.177-.838-9.674-3.549-13.66a.061.061 0 0 0-.031-.03zM8.02 15.33c-1.183 0-2.157-1.085-2.157-2.419c0-1.333.956-2.42 2.157-2.42c1.21 0 2.176 1.096 2.157 2.42c0 1.334-.956 2.419-2.157 2.419zm7.975 0c-1.183 0-2.157-1.085-2.157-2.419c0-1.333.955-2.42 2.157-2.42c1.21 0 2.176 1.096 2.157 2.42c0 1.334-.946 2.419-2.157 2.419z"/>
+                </svg>
+                Discord
+            </a>
+
+            <a href="https://github.com/D4NTE98/LegacyStrike" class="github-link" title="View source on GitHub">
+                <svg viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg">
+                    <path d="M12 .297c-6.63 0-12 5.373-12 12 0 5.303 3.438 9.8 8.205 11.385.6.113.82-.258.82-.577 0-.285-.01-1.04-.015-2.04-3.338.724-4.042-1.61-4.042-1.61C4.422 18.07 3.633 17.7 3.633 17.7c-1.087-.744.084-.729.084-.729 1.205.084 1.838 1.236 1.838 1.236 1.07 1.835 2.809 1.305 3.495.998.108-.776.417-1.305.76-1.605-2.665-.3-5.466-1.332-5.466-5.93 0-1.31.468-2.38 1.235-3.22-.123-.3-.535-1.52.117-3.16 0 0 1.008-.322 3.3 1.23.96-.267 1.98-.399 3-.399s2.04.132 3 .399c2.292-1.552 3.3-1.23 3.3-1.23.653 1.64.24 2.86.118 3.16.768.84 1.233 1.91 1.233 3.22 0 4.61-2.804 5.62-5.476 5.92.43.37.824 1.102.824 2.22 0 1.602-.015 2.894-.015 3.287 0 .322.216.694.825.577C20.565 22.092 24 17.592 24 12.297c0-6.627-5.373-12-12-12"/>
+                </svg>
+                GitHub
+            </a>
+        </div>
+
+        <div class="footer">Join our community</div>
+    </main>
+</body>
+</html>
