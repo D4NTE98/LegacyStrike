@@ -1,0 +1,736 @@
+/*
+    Project: LegacyStrike
+    Author: D4NTE
+    Repository: github.com/D4NTE98/LegacyStrike.git
+    License: GNU General Public License v3.0
+
+    Class/File: Renderer.cpp
+    Module: client / src / rendering
+
+    Dependencies:
+    - OpenGL
+    - GLFW
+    - GLM
+    - Dear ImGui
+    - LegacyStrike Engine
+    - C++20
+
+    Used assets:
+    - User-supplied original Counter-Strike compatible models, maps, textures and sounds may be used for testing and compatibility.
+    - Rights to third-party game assets remain with their respective owners.
+*/
+
+#include "Renderer.hpp"
+
+#include <GLFW/glfw3.h>
+#include <algorithm>
+#include <array>
+#include <cctype>
+#include <cmath>
+#include <cstdint>
+#include <cstring>
+#include <fstream>
+#include <functional>
+#include <vector>
+#include <glm/geometric.hpp>
+
+namespace LegacyStrike {
+namespace {
+
+#pragma pack(push, 1)
+struct BmpFileHeader {
+    std::uint16_t type;
+    std::uint32_t size;
+    std::uint16_t reserved1;
+    std::uint16_t reserved2;
+    std::uint32_t pixelOffset;
+};
+struct BmpInfoHeader {
+    std::uint32_t size;
+    std::int32_t width;
+    std::int32_t height;
+    std::uint16_t planes;
+    std::uint16_t bitsPerPixel;
+    std::uint32_t compression;
+    std::uint32_t imageSize;
+    std::int32_t xPpm;
+    std::int32_t yPpm;
+    std::uint32_t colorsUsed;
+    std::uint32_t colorsImportant;
+};
+#pragma pack(pop)
+
+} 
+
+Renderer::~Renderer() {
+    
+    
+}
+
+bool Renderer::loadGameModels() {
+    const bool arctic = arcticModel_.load(assetPath("models/player/arctic.mdl"));
+    const bool gsg9 = gsg9Model_.load(assetPath("models/player/gsg9.mdl"));
+    const bool deagle = deagleViewModel_.load(assetPath("models/weapons/v_deagle.mdl"));
+    const bool deaglePlayer = deaglePlayerModel_.load(assetPath("models/weapons/p_deagle.mdl"));
+    const bool ak47 = ak47ViewModel_.load(assetPath("models/weapons/v_ak47.mdl"));
+    const bool ak47Player = ak47PlayerModel_.load(assetPath("models/weapons/p_ak47.mdl"));
+    const bool ak47World = ak47WorldModel_.load(assetPath("models/weapons/w_ak47.mdl"));
+    const bool knife = knifeViewModel_.load(assetPath("models/weapons/v_knife.mdl"));
+    const bool knifePlayer = knifePlayerModel_.load(assetPath("models/weapons/p_knife.mdl"));
+
+    clearMdlTextures(arcticTextures_);
+    clearMdlTextures(gsg9Textures_);
+    clearMdlTextures(deagleTextures_);
+    clearMdlTextures(deaglePlayerTextures_);
+    clearMdlTextures(ak47Textures_);
+    clearMdlTextures(ak47PlayerTextures_);
+    clearMdlTextures(ak47WorldTextures_);
+    clearMdlTextures(knifeTextures_);
+    clearMdlTextures(knifePlayerTextures_);
+
+    if (arctic) uploadMdlTextures(arcticModel_, arcticTextures_);
+    if (gsg9) uploadMdlTextures(gsg9Model_, gsg9Textures_);
+    if (deagle) uploadMdlTextures(deagleViewModel_, deagleTextures_);
+    if (deaglePlayer) uploadMdlTextures(deaglePlayerModel_, deaglePlayerTextures_);
+    if (ak47) uploadMdlTextures(ak47ViewModel_, ak47Textures_);
+    if (ak47Player) uploadMdlTextures(ak47PlayerModel_, ak47PlayerTextures_);
+    if (ak47World) uploadMdlTextures(ak47WorldModel_, ak47WorldTextures_);
+    if (knife) uploadMdlTextures(knifeViewModel_, knifeTextures_);
+    if (knifePlayer) uploadMdlTextures(knifePlayerModel_, knifePlayerTextures_);
+    return arctic && gsg9 && deagle && deaglePlayer && ak47 && ak47Player && ak47World && knife && knifePlayer;
+}
+
+void Renderer::uploadMdlTextures(const GoldSrcMdl& model, std::vector<unsigned int>& ids) {
+    ids.assign(model.textures().size(), 0u);
+    for (std::size_t i = 0; i < model.textures().size(); ++i) {
+        const auto& texture = model.textures()[i];
+        if (texture.width <= 0 || texture.height <= 0 || texture.rgba.empty()) continue;
+        GLuint id = 0;
+        glGenTextures(1, &id);
+        glBindTexture(GL_TEXTURE_2D, id);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_REPEAT);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_REPEAT);
+        glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
+        glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, texture.width, texture.height, 0,
+                     GL_RGBA, GL_UNSIGNED_BYTE, texture.rgba.data());
+        ids[i] = id;
+    }
+    glBindTexture(GL_TEXTURE_2D, 0);
+}
+
+void Renderer::clearMdlTextures(std::vector<unsigned int>& ids) {
+    for (const auto id : ids) {
+        if (id != 0u) {
+            const GLuint glId = static_cast<GLuint>(id);
+            glDeleteTextures(1, &glId);
+        }
+    }
+    ids.clear();
+}
+
+void Renderer::drawMdl(const GoldSrcMdl& model, const std::vector<unsigned int>& textureIds,
+                       int sequence, float timeSeconds, float scale) const {
+    if (!model.loaded()) return;
+    const auto pose = model.samplePose(sequence, timeSeconds);
+    if (pose.empty()) return;
+
+    glDisable(GL_CULL_FACE);
+    glColor3f(1.0f, 1.0f, 1.0f);
+    for (const auto& mesh : model.meshes()) {
+        bool textured = mesh.textureIndex >= 0
+            && static_cast<std::size_t>(mesh.textureIndex) < textureIds.size()
+            && textureIds[static_cast<std::size_t>(mesh.textureIndex)] != 0u;
+        bool masked = false;
+        if (mesh.textureIndex >= 0 && static_cast<std::size_t>(mesh.textureIndex) < model.textures().size()) {
+            masked = model.textures()[static_cast<std::size_t>(mesh.textureIndex)].masked;
+        }
+
+        if (textured) {
+            glEnable(GL_TEXTURE_2D);
+            glBindTexture(GL_TEXTURE_2D, textureIds[static_cast<std::size_t>(mesh.textureIndex)]);
+        } else {
+            glDisable(GL_TEXTURE_2D);
+            glColor3f(0.72f, 0.72f, 0.72f);
+        }
+        if (masked) {
+            glEnable(GL_ALPHA_TEST);
+            glAlphaFunc(GL_GREATER, 0.5f);
+        } else {
+            glDisable(GL_ALPHA_TEST);
+        }
+
+        glBegin(GL_TRIANGLES);
+        for (const auto& vertex : mesh.triangles) {
+            glm::vec3 source = vertex.position;
+            if (static_cast<std::size_t>(vertex.bone) < pose.size()) {
+                source = pose[static_cast<std::size_t>(vertex.bone)].transformPoint(vertex.position);
+            }
+            
+            
+            const glm::vec3 engine(-source.y * scale, source.z * scale, -source.x * scale);
+            if (textured) glTexCoord2f(vertex.uv.x, vertex.uv.y);
+            glVertex3f(engine.x, engine.y, engine.z);
+        }
+        glEnd();
+    }
+    glDisable(GL_ALPHA_TEST);
+    glDisable(GL_TEXTURE_2D);
+    glBindTexture(GL_TEXTURE_2D, 0);
+    glColor3f(1.0f, 1.0f, 1.0f);
+}
+
+void Renderer::begin3D(int width, int height, float fov, const glm::vec3& cameraPosition, float yaw, float pitch) {
+    cameraPosition_ = cameraPosition;
+    cameraYaw_ = yaw;
+    cameraPitch_ = pitch;
+    glViewport(0, 0, width, height);
+    glEnable(GL_DEPTH_TEST);
+    glDepthFunc(GL_LEQUAL);
+    glDisable(GL_BLEND);
+    glDisable(GL_CULL_FACE);
+    glHint(GL_PERSPECTIVE_CORRECTION_HINT, GL_NICEST);
+    glClearColor(0.055f, 0.060f, 0.065f, 1.0f);
+    glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
+
+    const float aspect = height > 0 ? static_cast<float>(width) / static_cast<float>(height) : 1.0f;
+    const float nearPlane = 0.05f;
+    const float farPlane = 320.0f;
+    const float top = std::tan(fov * 0.5f * 0.01745329251994329577f) * nearPlane;
+    const float right = top * aspect;
+
+    glMatrixMode(GL_PROJECTION);
+    glLoadIdentity();
+    glFrustum(-right, right, -top, top, nearPlane, farPlane);
+
+    glMatrixMode(GL_MODELVIEW);
+    glLoadIdentity();
+    glRotatef(-pitch, 1.0f, 0.0f, 0.0f);
+    glRotatef(yaw, 0.0f, 1.0f, 0.0f);
+    glTranslatef(-cameraPosition.x, -cameraPosition.y, -cameraPosition.z);
+}
+
+void Renderer::ensureMapTextures(const Map& map) {
+    if (cachedMap_ == &map && mapTextureIds_.size() == map.textures().size()) return;
+    clearWorldDisplayList();
+    clearMapTextures();
+    cachedMap_ = &map;
+    mapTextureIds_.assign(map.textures().size(), 0u);
+
+    for (std::size_t i = 0; i < map.textures().size(); ++i) {
+        const auto& texture = map.textures()[i];
+        if (texture.width <= 0 || texture.height <= 0 || texture.rgba.empty()) continue;
+
+        GLuint id = 0;
+        glGenTextures(1, &id);
+        glBindTexture(GL_TEXTURE_2D, id);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_REPEAT);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_REPEAT);
+        glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
+        glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, texture.width, texture.height, 0, GL_RGBA, GL_UNSIGNED_BYTE, texture.rgba.data());
+        mapTextureIds_[i] = id;
+    }
+    glBindTexture(GL_TEXTURE_2D, 0);
+}
+
+void Renderer::drawSkybox(const Map& map) const {
+    (void)map;
+    const float r = 240.0f;
+    const glm::vec3 c = cameraPosition_;
+
+    glDisable(GL_TEXTURE_2D);
+    glDisable(GL_CULL_FACE);
+    glDepthMask(GL_FALSE);
+    glDisable(GL_DEPTH_TEST);
+
+    const auto vertex = [](float x, float y, float z, float cr, float cg, float cb) {
+        glColor3f(cr, cg, cb);
+        glVertex3f(x, y, z);
+    };
+
+    const float horizonR = 0.40f, horizonG = 0.50f, horizonB = 0.60f;
+    const float topR = 0.20f, topG = 0.30f, topB = 0.42f;
+    const float lowR = 0.60f, lowG = 0.54f, lowB = 0.43f;
+
+    
+    
+    
+    glBegin(GL_QUADS);
+    
+    vertex(c.x-r, c.y-r, c.z-r, lowR, lowG, lowB); vertex(c.x+r, c.y-r, c.z-r, lowR, lowG, lowB);
+    vertex(c.x+r, c.y+r, c.z-r, topR, topG, topB); vertex(c.x-r, c.y+r, c.z-r, topR, topG, topB);
+    
+    vertex(c.x+r, c.y-r, c.z+r, lowR, lowG, lowB); vertex(c.x-r, c.y-r, c.z+r, lowR, lowG, lowB);
+    vertex(c.x-r, c.y+r, c.z+r, topR, topG, topB); vertex(c.x+r, c.y+r, c.z+r, topR, topG, topB);
+    
+    vertex(c.x-r, c.y-r, c.z+r, lowR, lowG, lowB); vertex(c.x-r, c.y-r, c.z-r, lowR, lowG, lowB);
+    vertex(c.x-r, c.y+r, c.z-r, topR, topG, topB); vertex(c.x-r, c.y+r, c.z+r, topR, topG, topB);
+    
+    vertex(c.x+r, c.y-r, c.z-r, lowR, lowG, lowB); vertex(c.x+r, c.y-r, c.z+r, lowR, lowG, lowB);
+    vertex(c.x+r, c.y+r, c.z+r, topR, topG, topB); vertex(c.x+r, c.y+r, c.z-r, topR, topG, topB);
+    
+    vertex(c.x-r, c.y+r, c.z-r, topR, topG, topB); vertex(c.x+r, c.y+r, c.z-r, topR, topG, topB);
+    vertex(c.x+r, c.y+r, c.z+r, horizonR, horizonG, horizonB); vertex(c.x-r, c.y+r, c.z+r, horizonR, horizonG, horizonB);
+    
+    vertex(c.x-r, c.y-r, c.z+r, lowR, lowG, lowB); vertex(c.x+r, c.y-r, c.z+r, lowR, lowG, lowB);
+    vertex(c.x+r, c.y-r, c.z-r, lowR, lowG, lowB); vertex(c.x-r, c.y-r, c.z-r, lowR, lowG, lowB);
+    glEnd();
+
+    
+    
+    const glm::vec3 sunDir = glm::normalize(glm::vec3(-0.42f, 0.64f, -0.58f));
+    const glm::vec3 sunPos = c + sunDir * (r * 0.82f);
+    glEnable(GL_BLEND);
+    glBlendFunc(GL_SRC_ALPHA, GL_ONE);
+    glPointSize(34.0f);
+    glColor4f(1.0f, 0.78f, 0.28f, 0.22f);
+    glBegin(GL_POINTS); glVertex3f(sunPos.x, sunPos.y, sunPos.z); glEnd();
+    glPointSize(13.0f);
+    glColor4f(1.0f, 0.90f, 0.62f, 0.95f);
+    glBegin(GL_POINTS); glVertex3f(sunPos.x, sunPos.y, sunPos.z); glEnd();
+    glPointSize(1.0f);
+    glDisable(GL_BLEND);
+
+    glColor3f(1.0f, 1.0f, 1.0f);
+    glDepthMask(GL_TRUE);
+    glEnable(GL_DEPTH_TEST);
+}
+
+void Renderer::ensureWorldDisplayList(const Map& map) {
+    ensureMapTextures(map);
+    if (worldDisplayList_ != 0u || map.surfaces().empty()) return;
+
+    const GLuint list = glGenLists(1);
+    if (list == 0u) return;
+    worldDisplayList_ = list;
+
+    const glm::vec3 sunDirection = glm::normalize(glm::vec3(-0.42f, 0.64f, -0.58f));
+    glNewList(list, GL_COMPILE);
+    for (const auto& surface : map.surfaces()) {
+        if (surface.sky || surface.vertices.size() < 3) continue;
+        const bool hasTexture = surface.textureIndex >= 0
+            && static_cast<std::size_t>(surface.textureIndex) < mapTextureIds_.size()
+            && mapTextureIds_[static_cast<std::size_t>(surface.textureIndex)] != 0u;
+
+        const float sun = 0.76f + 0.24f * (std::max)(0.0f, glm::dot(surface.normal, sunDirection));
+        const float light = (std::clamp)(surface.light * sun, 0.20f, 1.12f);
+        if (hasTexture) {
+            glEnable(GL_TEXTURE_2D);
+            glBindTexture(GL_TEXTURE_2D, mapTextureIds_[static_cast<std::size_t>(surface.textureIndex)]);
+            glColor3f(light * 1.02f, light * 0.99f, light * 0.93f);
+        } else {
+            glDisable(GL_TEXTURE_2D);
+            const auto color = fallbackColor(surface.textureName);
+            glColor3f(color.r * light, color.g * light, color.b * light * 0.95f);
+        }
+
+        glBegin(GL_POLYGON);
+        for (const auto& v : surface.vertices) {
+            if (hasTexture) glTexCoord2f(v.uv.x, v.uv.y);
+            glVertex3f(v.position.x, v.position.y, v.position.z);
+        }
+        glEnd();
+    }
+    glDisable(GL_TEXTURE_2D);
+    glBindTexture(GL_TEXTURE_2D, 0);
+    glEndList();
+}
+
+void Renderer::drawWorld(const Map& map) {
+    drawSkybox(map);
+
+    if (!map.surfaces().empty()) {
+        ensureWorldDisplayList(map);
+        glColor3f(1.0f, 1.0f, 1.0f);
+        if (worldDisplayList_ != 0u) {
+            glCallList(static_cast<GLuint>(worldDisplayList_));
+        }
+        glDisable(GL_TEXTURE_2D);
+        glBindTexture(GL_TEXTURE_2D, 0);
+        return;
+    }
+
+    glDisable(GL_TEXTURE_2D);
+    glColor3f(0.15f, 0.17f, 0.18f);
+    glBegin(GL_QUADS);
+    glVertex3f(-50.0f, -0.01f, -50.0f);
+    glVertex3f(50.0f, -0.01f, -50.0f);
+    glVertex3f(50.0f, -0.01f, 50.0f);
+    glVertex3f(-50.0f, -0.01f, 50.0f);
+    glEnd();
+
+    for (const auto& box : map.boxes()) drawCube(box.center, box.size, box.color);
+}
+
+void Renderer::drawPlayers(const ServerSnapshotPacket& snapshot, std::uint32_t localPlayerId, bool includeLocalPlayer) const {
+    const float now = static_cast<float>(glfwGetTime());
+    for (std::uint8_t i = 0; i < snapshot.playerCount; ++i) {
+        const auto& player = snapshot.players[i];
+        const glm::vec3 pos(player.position.x, player.position.y, player.position.z);
+
+        if (!player.alive) {
+            if (player.weapon == static_cast<std::uint8_t>(WeaponId::AK47) && ak47WorldModel_.loaded()) {
+                glPushMatrix();
+                glTranslatef(pos.x, pos.y + 0.08f, pos.z);
+                glRotatef(-player.yaw, 0.0f, 1.0f, 0.0f);
+                glRotatef(90.0f, 0.0f, 0.0f, 1.0f);
+                drawMdl(ak47WorldModel_, ak47WorldTextures_, 0, now, 1.0f / 32.0f);
+                glPopMatrix();
+            }
+            continue;
+        }
+        if (player.id == localPlayerId && !includeLocalPlayer) continue;
+        const float horizontalSpeed = std::sqrt(player.velocity.x * player.velocity.x + player.velocity.z * player.velocity.z);
+        const GoldSrcMdl& model = player.team == 1 ? arcticModel_ : gsg9Model_;
+        const auto& textures = player.team == 1 ? arcticTextures_ : gsg9Textures_;
+
+        if (model.loaded()) {
+            int sequence = model.sequenceIndex(horizontalSpeed > 0.18f ? "run" : "idle1");
+            if (sequence < 0) sequence = 0;
+            glPushMatrix();
+            
+            
+            glTranslatef(pos.x, pos.y + (36.0f / 32.0f), pos.z);
+            glRotatef(-player.yaw, 0.0f, 1.0f, 0.0f);
+            drawMdl(model, textures, sequence, now, 1.0f / 32.0f);
+            glPushMatrix();
+            glTranslatef(0.08f, 0.39f, -0.12f);
+            glRotatef(-4.0f, 1.0f, 0.0f, 0.0f);
+            if (player.weapon == static_cast<std::uint8_t>(WeaponId::AK47) && ak47PlayerModel_.loaded())
+                drawMdl(ak47PlayerModel_, ak47PlayerTextures_, 0, now, 1.0f / 32.0f);
+            else if (player.weapon == static_cast<std::uint8_t>(WeaponId::Deagle) && deaglePlayerModel_.loaded())
+                drawMdl(deaglePlayerModel_, deaglePlayerTextures_, 0, now, 1.0f / 32.0f);
+            else if (player.weapon == static_cast<std::uint8_t>(WeaponId::Knife) && knifePlayerModel_.loaded())
+                drawMdl(knifePlayerModel_, knifePlayerTextures_, 0, now, 1.0f / 32.0f);
+            glPopMatrix();
+            glPopMatrix();
+        } else {
+            const glm::vec3 teamColor = player.team == 1 ? glm::vec3(0.62f, 0.54f, 0.36f) : glm::vec3(0.34f, 0.47f, 0.57f);
+            drawCube(pos + glm::vec3(0.0f, 0.85f, 0.0f), glm::vec3(0.60f, 1.30f, 0.60f), teamColor);
+            drawCube(pos + glm::vec3(0.0f, 1.58f, 0.0f), glm::vec3(0.42f), teamColor * 0.92f);
+        }
+    }
+}
+
+int Renderer::viewModelSequence(WeaponId weapon, ViewModelAction action) const {
+    const GoldSrcMdl* model = &deagleViewModel_;
+    if (weapon == WeaponId::Knife) model = &knifeViewModel_;
+    else if (weapon == WeaponId::AK47) model = &ak47ViewModel_;
+    if (!model->loaded()) return -1;
+
+    const char* name = nullptr;
+    if (weapon == WeaponId::Knife) {
+        switch (action) {
+            case ViewModelAction::Deploy: name = "draw"; break;
+            case ViewModelAction::Slash:  name = "midslash1"; break;
+            case ViewModelAction::Stab:   name = "stab"; break;
+            default:                      name = "idle"; break;
+        }
+    } else if (weapon == WeaponId::AK47) {
+        switch (action) {
+            case ViewModelAction::Deploy: name = "draw"; break;
+            case ViewModelAction::Fire:   name = "shoot1"; break;
+            case ViewModelAction::Reload: name = "reload"; break;
+            default:                      name = "idle1"; break;
+        }
+    } else {
+        switch (action) {
+            case ViewModelAction::Deploy: name = "draw"; break;
+            case ViewModelAction::Fire:   name = "shoot1"; break;
+            case ViewModelAction::Reload: name = "reload"; break;
+            default:                      name = "idle1"; break;
+        }
+    }
+    int sequence = model->sequenceIndex(name);
+    if (sequence < 0) sequence = 0;
+    return sequence;
+}
+
+float Renderer::viewModelActionDuration(WeaponId weapon, ViewModelAction action) const {
+    const GoldSrcMdl& model = weapon == WeaponId::Knife ? knifeViewModel_
+        : (weapon == WeaponId::AK47 ? ak47ViewModel_ : deagleViewModel_);
+    const int sequence = viewModelSequence(weapon, action);
+    return sequence >= 0 ? model.sequenceDuration(sequence) : 0.0f;
+}
+
+void Renderer::drawViewWeapon(WeaponId weapon, const ViewModelPlayback& playback, bool leftHand) const {
+    glClear(GL_DEPTH_BUFFER_BIT);
+    glMatrixMode(GL_MODELVIEW);
+    glPushMatrix();
+    glLoadIdentity();
+    if (leftHand) glScalef(-1.0f, 1.0f, 1.0f);
+
+    const GoldSrcMdl& model = weapon == WeaponId::Knife ? knifeViewModel_
+        : (weapon == WeaponId::AK47 ? ak47ViewModel_ : deagleViewModel_);
+    const auto& textures = weapon == WeaponId::Knife ? knifeTextures_
+        : (weapon == WeaponId::AK47 ? ak47Textures_ : deagleTextures_);
+    if (model.loaded()) {
+        const int sequence = viewModelSequence(weapon, playback.action);
+        drawMdl(model, textures, sequence < 0 ? 0 : sequence, playback.elapsed, 1.0f / 32.0f);
+    } else {
+        glDisable(GL_TEXTURE_2D);
+        const bool attacking = playback.action == ViewModelAction::Fire || playback.action == ViewModelAction::Slash || playback.action == ViewModelAction::Stab;
+        if (weapon == WeaponId::Knife) {
+            drawCube(glm::vec3(0.34f, -0.40f, -0.78f), glm::vec3(0.12f, 0.18f, 0.40f), glm::vec3(0.24f, 0.19f, 0.14f));
+            const float slash = attacking ? 0.14f : 0.0f;
+            glPushMatrix();
+            glRotatef(playback.action == ViewModelAction::Slash ? -22.0f : (playback.action == ViewModelAction::Stab ? 18.0f : 0.0f), 0.0f, 0.0f, 1.0f);
+            drawCube(glm::vec3(0.20f + slash, -0.18f, -1.04f), glm::vec3(0.055f, 0.055f, 0.78f), glm::vec3(0.70f, 0.72f, 0.70f));
+            glPopMatrix();
+        } else {
+            const float kick = playback.action == ViewModelAction::Fire ? 0.08f : 0.0f;
+            drawCube(glm::vec3(0.36f, -0.36f, -0.92f + kick), glm::vec3(0.20f, 0.19f, 0.72f), glm::vec3(0.15f, 0.16f, 0.17f));
+            drawCube(glm::vec3(0.36f, -0.28f, -1.28f + kick), glm::vec3(0.08f, 0.08f, 0.36f), glm::vec3(0.10f, 0.11f, 0.12f));
+            drawCube(glm::vec3(0.28f, -0.47f, -0.82f + kick), glm::vec3(0.11f, 0.30f, 0.14f), glm::vec3(0.24f, 0.20f, 0.15f));
+        }
+    }
+
+    glPopMatrix();
+}
+
+void Renderer::drawEffects(const EffectsSystem& effects) const {
+    glDisable(GL_TEXTURE_2D);
+    glEnable(GL_DEPTH_TEST);
+    glEnable(GL_BLEND);
+    glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+
+    
+    
+    for (const auto& decal : effects.bulletDecals()) {
+        glm::vec3 normal = decal.normal;
+        if (glm::length(normal) < 0.0001f) normal = glm::vec3(0.0f, 1.0f, 0.0f);
+        normal = glm::normalize(normal);
+        const glm::vec3 helper = std::abs(normal.y) < 0.92f ? glm::vec3(0.0f, 1.0f, 0.0f) : glm::vec3(1.0f, 0.0f, 0.0f);
+        const glm::vec3 tangent = glm::normalize(glm::cross(helper, normal));
+        const glm::vec3 bitangent = glm::normalize(glm::cross(normal, tangent));
+        const glm::vec3 center = decal.position + normal * 0.004f;
+        glColor4f(0.055f, 0.045f, 0.035f, 0.88f);
+        glBegin(GL_TRIANGLE_FAN);
+        glVertex3f(center.x, center.y, center.z);
+        constexpr int segments = 10;
+        for (int i = 0; i <= segments; ++i) {
+            const float a = static_cast<float>(i) / static_cast<float>(segments) * 6.28318530718f;
+            const float irregular = 0.82f + 0.18f * std::sin(a * 3.0f + decal.position.x * 7.0f);
+            const glm::vec3 p = center + (tangent * std::cos(a) + bitangent * std::sin(a)) * (decal.size * irregular);
+            glVertex3f(p.x, p.y, p.z);
+        }
+        glEnd();
+    }
+
+    
+    
+    for (const auto& particle : effects.bloodParticles()) {
+        const float life = 1.0f - (std::clamp)(particle.age / particle.lifetime, 0.0f, 1.0f);
+        glPointSize(particle.size);
+        glColor4f(0.55f, 0.015f, 0.01f, life);
+        glBegin(GL_POINTS);
+        glVertex3f(particle.position.x, particle.position.y, particle.position.z);
+        glEnd();
+    }
+    glPointSize(1.0f);
+    glDisable(GL_BLEND);
+    glColor4f(1.0f, 1.0f, 1.0f, 1.0f);
+}
+
+void Renderer::drawCrosshair(int width, int height, WeaponId weapon, float spreadDegrees, float sizeScale, const glm::vec3& color) const {
+    glMatrixMode(GL_PROJECTION);
+    glPushMatrix();
+    glLoadIdentity();
+    glOrtho(0.0, width, height, 0.0, -1.0, 1.0);
+    glMatrixMode(GL_MODELVIEW);
+    glPushMatrix();
+    glLoadIdentity();
+    glDisable(GL_DEPTH_TEST);
+    glDisable(GL_TEXTURE_2D);
+
+    const float cx = width * 0.5f;
+    const float cy = height * 0.5f;
+    sizeScale = (std::clamp)(sizeScale, 0.5f, 3.0f);
+    const float baseGap = (weapon == WeaponId::Deagle ? 5.0f : (weapon == WeaponId::AK47 ? 6.0f : 4.0f)) * sizeScale;
+    const float gap = baseGap + (std::clamp)(spreadDegrees, 0.0f, 4.0f) * 3.0f;
+    const float length = (weapon == WeaponId::Deagle ? 9.0f : (weapon == WeaponId::AK47 ? 10.0f : 8.0f)) * sizeScale;
+
+    auto drawLines = [&](float offset, float lineWidth, float r, float g, float b) {
+        glColor3f(r, g, b);
+        glLineWidth(lineWidth);
+        glBegin(GL_LINES);
+        glVertex2f(cx - gap - length, cy + offset); glVertex2f(cx - gap, cy + offset);
+        glVertex2f(cx + gap, cy + offset); glVertex2f(cx + gap + length, cy + offset);
+        glVertex2f(cx + offset, cy - gap - length); glVertex2f(cx + offset, cy - gap);
+        glVertex2f(cx + offset, cy + gap); glVertex2f(cx + offset, cy + gap + length);
+        glEnd();
+    };
+
+    
+    
+    drawLines(0.0f, 3.0f, 0.02f, 0.08f, 0.02f);
+    drawLines(0.0f, 1.0f, color.r, color.g, color.b);
+
+    glLineWidth(1.0f);
+    glColor3f(1.0f, 1.0f, 1.0f);
+    glMatrixMode(GL_MODELVIEW);
+    glPopMatrix();
+    glMatrixMode(GL_PROJECTION);
+    glPopMatrix();
+    glMatrixMode(GL_MODELVIEW);
+    glEnable(GL_DEPTH_TEST);
+}
+
+void Renderer::drawFlashlightOverlay(int width, int height, bool enabled) const {
+    if (!enabled) return;
+    glMatrixMode(GL_PROJECTION); glPushMatrix(); glLoadIdentity(); glOrtho(0.0, width, height, 0.0, -1.0, 1.0);
+    glMatrixMode(GL_MODELVIEW); glPushMatrix(); glLoadIdentity();
+    glDisable(GL_DEPTH_TEST); glDisable(GL_TEXTURE_2D); glEnable(GL_BLEND); glBlendFunc(GL_SRC_ALPHA, GL_ONE);
+    const float cx=width*0.5f, cy=height*0.5f;
+    for (int ring=8; ring>=1; --ring) {
+        const float radius=(120.0f + ring*28.0f); const float a=0.010f + (9-ring)*0.004f;
+        glColor4f(0.92f,0.95f,0.78f,a); glBegin(GL_TRIANGLE_FAN); glVertex2f(cx,cy);
+        for(int i=0;i<=48;++i){ float ang=6.2831853f*i/48.0f; glVertex2f(cx+std::cos(ang)*radius,cy+std::sin(ang)*radius); } glEnd();
+    }
+    glDisable(GL_BLEND); glColor4f(1,1,1,1); glMatrixMode(GL_MODELVIEW); glPopMatrix(); glMatrixMode(GL_PROJECTION); glPopMatrix(); glMatrixMode(GL_MODELVIEW); glEnable(GL_DEPTH_TEST);
+}
+
+unsigned int Renderer::loadBmpTexture(const std::string& path) {
+    std::ifstream in(path, std::ios::binary);
+    if (!in) return 0u;
+
+    BmpFileHeader fh{};
+    BmpInfoHeader ih{};
+    in.read(reinterpret_cast<char*>(&fh), sizeof(fh));
+    in.read(reinterpret_cast<char*>(&ih), sizeof(ih));
+    if (!in || fh.type != 0x4D42 || ih.planes != 1 || ih.compression != 0 || ih.width <= 0 || ih.height == 0) return 0u;
+    if (ih.bitsPerPixel != 8 && ih.bitsPerPixel != 24 && ih.bitsPerPixel != 32) return 0u;
+
+    const int width = ih.width;
+    const int height = std::abs(ih.height);
+    const bool bottomUp = ih.height > 0;
+    std::vector<std::array<std::uint8_t, 4>> palette;
+    if (ih.bitsPerPixel == 8) {
+        const std::uint32_t colors = ih.colorsUsed ? ih.colorsUsed : 256u;
+        palette.resize(colors);
+        for (std::uint32_t i = 0; i < colors; ++i) {
+            std::uint8_t bgra[4]{};
+            in.read(reinterpret_cast<char*>(bgra), 4);
+            if (!in) return 0u;
+            palette[i] = {bgra[2], bgra[1], bgra[0], 255u};
+        }
+    }
+
+    in.seekg(static_cast<std::streamoff>(fh.pixelOffset), std::ios::beg);
+    const int bytesPerPixel = ih.bitsPerPixel / 8;
+    const std::size_t rowBytesRaw = static_cast<std::size_t>(width) * static_cast<std::size_t>(bytesPerPixel);
+    const std::size_t rowStride = (rowBytesRaw + 3u) & ~3u;
+    std::vector<std::uint8_t> row(rowStride);
+    std::vector<std::uint8_t> rgba(static_cast<std::size_t>(width) * static_cast<std::size_t>(height) * 4u);
+
+    for (int rowIndex = 0; rowIndex < height; ++rowIndex) {
+        in.read(reinterpret_cast<char*>(row.data()), static_cast<std::streamsize>(row.size()));
+        if (!in) return 0u;
+        const int y = bottomUp ? (height - 1 - rowIndex) : rowIndex;
+        for (int x = 0; x < width; ++x) {
+            auto* dst = &rgba[(static_cast<std::size_t>(y) * width + x) * 4u];
+            if (ih.bitsPerPixel == 8) {
+                const std::uint8_t index = row[static_cast<std::size_t>(x)];
+                const auto color = index < palette.size() ? palette[index] : std::array<std::uint8_t,4>{0,0,0,255};
+                std::memcpy(dst, color.data(), 4u);
+            } else {
+                const std::size_t src = static_cast<std::size_t>(x) * bytesPerPixel;
+                dst[0] = row[src + 2u];
+                dst[1] = row[src + 1u];
+                dst[2] = row[src + 0u];
+                dst[3] = ih.bitsPerPixel == 32 ? row[src + 3u] : 255u;
+            }
+        }
+    }
+
+    GLuint id = 0;
+    glGenTextures(1, &id);
+    glBindTexture(GL_TEXTURE_2D, id);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP);
+    glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
+    glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, width, height, 0, GL_RGBA, GL_UNSIGNED_BYTE, rgba.data());
+    glBindTexture(GL_TEXTURE_2D, 0);
+    return id;
+}
+
+void Renderer::releaseTexture(unsigned int texture) {
+    if (texture == 0u) return;
+    const GLuint id = static_cast<GLuint>(texture);
+    glDeleteTextures(1, &id);
+}
+
+void Renderer::clearWorldDisplayList() {
+    if (worldDisplayList_ != 0u) {
+        glDeleteLists(static_cast<GLuint>(worldDisplayList_), 1);
+        worldDisplayList_ = 0u;
+    }
+}
+
+void Renderer::clearMapTextures() {
+    clearWorldDisplayList();
+    for (const auto id : mapTextureIds_) {
+        if (id != 0u) {
+            const GLuint glId = static_cast<GLuint>(id);
+            glDeleteTextures(1, &glId);
+        }
+    }
+    mapTextureIds_.clear();
+    cachedMap_ = nullptr;
+}
+
+void Renderer::shutdown() {
+    clearWorldDisplayList();
+    clearMapTextures();
+    clearMdlTextures(arcticTextures_);
+    clearMdlTextures(gsg9Textures_);
+    clearMdlTextures(deagleTextures_);
+    clearMdlTextures(deaglePlayerTextures_);
+    clearMdlTextures(ak47Textures_);
+    clearMdlTextures(ak47PlayerTextures_);
+    clearMdlTextures(ak47WorldTextures_);
+    clearMdlTextures(knifeTextures_);
+    clearMdlTextures(knifePlayerTextures_);
+}
+
+glm::vec3 Renderer::fallbackColor(const std::string& name) {
+    const auto lowerName = [&]() {
+        std::string s = name;
+        std::transform(s.begin(), s.end(), s.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+        return s;
+    }();
+    if (lowerName.find("sand") != std::string::npos) return glm::vec3(0.60f, 0.50f, 0.34f);
+    if (lowerName.find("crate") != std::string::npos || lowerName.find("crte") != std::string::npos) return glm::vec3(0.38f, 0.31f, 0.21f);
+    if (lowerName.find("road") != std::string::npos) return glm::vec3(0.33f, 0.30f, 0.25f);
+    if (lowerName.find("black") != std::string::npos) return glm::vec3(0.05f);
+    if (lowerName.find("white") != std::string::npos) return glm::vec3(0.78f);
+    const std::size_t hash = std::hash<std::string>{}(lowerName);
+    const float r = 0.28f + static_cast<float>((hash >> 0u) & 0xffu) / 255.0f * 0.16f;
+    const float g = 0.28f + static_cast<float>((hash >> 8u) & 0xffu) / 255.0f * 0.16f;
+    const float b = 0.28f + static_cast<float>((hash >> 16u) & 0xffu) / 255.0f * 0.12f;
+    return glm::vec3(r, g, b);
+}
+
+void Renderer::drawCube(const glm::vec3& center, const glm::vec3& size, const glm::vec3& color) {
+    const glm::vec3 h = size * 0.5f;
+    const float x0 = center.x - h.x, x1 = center.x + h.x;
+    const float y0 = center.y - h.y, y1 = center.y + h.y;
+    const float z0 = center.z - h.z, z1 = center.z + h.z;
+
+    glColor3f(color.r, color.g, color.b);
+    glBegin(GL_QUADS);
+    glVertex3f(x0,y1,z0); glVertex3f(x0,y1,z1); glVertex3f(x1,y1,z1); glVertex3f(x1,y1,z0);
+    glVertex3f(x0,y0,z0); glVertex3f(x1,y0,z0); glVertex3f(x1,y0,z1); glVertex3f(x0,y0,z1);
+    glVertex3f(x0,y0,z1); glVertex3f(x1,y0,z1); glVertex3f(x1,y1,z1); glVertex3f(x0,y1,z1);
+    glVertex3f(x0,y0,z0); glVertex3f(x0,y1,z0); glVertex3f(x1,y1,z0); glVertex3f(x1,y0,z0);
+    glVertex3f(x1,y0,z0); glVertex3f(x1,y1,z0); glVertex3f(x1,y1,z1); glVertex3f(x1,y0,z1);
+    glVertex3f(x0,y0,z0); glVertex3f(x0,y0,z1); glVertex3f(x0,y1,z1); glVertex3f(x0,y1,z0);
+    glEnd();
+}
+
+} 

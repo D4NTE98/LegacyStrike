@@ -1,0 +1,293 @@
+/*
+    Project: LegacyStrike
+    Author: D4NTE
+    Repository: github.com/D4NTE98/LegacyStrike.git
+    License: GNU General Public License v3.0
+
+    Class/File: MenuController.cpp
+    Module: client / src / ui
+
+    Dependencies:
+    - Dear ImGui
+    - LegacyStrike Client Core
+    - LegacyStrike Protocol
+    - C++20
+
+    Used assets:
+    - User-supplied original Counter-Strike compatible models, maps, textures and sounds may be used for testing and compatibility.
+    - Rights to third-party game assets remain with their respective owners.
+*/
+
+#include "ui/MenuController.hpp"
+
+#include "LegacyStrike/Map.hpp"
+#include "network/NetworkClient.hpp"
+
+#include <algorithm>
+#include <cstdint>
+#include <cstdio>
+
+namespace LegacyStrike {
+
+bool MenuController::classicMenuItem(const char* label, float width) {
+    const ImVec2 pos = ImGui::GetCursorScreenPos();
+    constexpr float height = 38.0f;
+    ImGui::InvisibleButton(label, ImVec2(width, height));
+    const bool hovered = ImGui::IsItemHovered();
+    const bool pressed = ImGui::IsItemClicked(ImGuiMouseButton_Left);
+    const ImU32 color = ImGui::GetColorU32(
+        hovered ? ImVec4(0.96f, 0.78f, 0.34f, 1.0f) : ImVec4(0.80f, 0.80f, 0.72f, 1.0f));
+    ImGui::GetWindowDrawList()->AddText(ImVec2(pos.x + 2.0f, pos.y + 8.0f), color, label);
+    return pressed;
+}
+
+bool MenuController::classicDialogButton(const char* label, const ImVec2& size) {
+    ImGui::PushStyleVar(ImGuiStyleVar_FrameRounding, 0.0f);
+    ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.24f, 0.25f, 0.20f, 1.0f));
+    ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(0.34f, 0.35f, 0.27f, 1.0f));
+    ImGui::PushStyleColor(ImGuiCol_ButtonActive, ImVec4(0.18f, 0.19f, 0.15f, 1.0f));
+    ImGui::PushStyleColor(ImGuiCol_Border, ImVec4(0.52f, 0.53f, 0.42f, 1.0f));
+    const bool result = ImGui::Button(label, size);
+    ImGui::PopStyleColor(4);
+    ImGui::PopStyleVar();
+    return result;
+}
+
+MainMenuAction MenuController::renderMainMenu() {
+    MainMenuAction action = MainMenuAction::None;
+    ImGuiIO& io = ImGui::GetIO();
+    ImGui::SetNextWindowPos(ImVec2(0, 0));
+    ImGui::SetNextWindowSize(io.DisplaySize);
+    ImGui::SetNextWindowBgAlpha(0.0f);
+    ImGui::Begin("##legacy_main", nullptr,
+        ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoResize |
+        ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoBringToFrontOnFocus);
+
+    const float blockY = (std::max)(40.0f, io.DisplaySize.y - 285.0f);
+    ImGui::SetCursorPos(ImVec2(46.0f, blockY));
+    ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(0.84f, 0.78f, 0.56f, 1.0f));
+    ImGui::SetWindowFontScale(1.70f);
+    ImGui::TextUnformatted("LEGACYSTRIKE");
+    ImGui::SetWindowFontScale(1.0f);
+    ImGui::PopStyleColor();
+    ImGui::SetCursorPosX(48.0f);
+    ImGui::TextColored(ImVec4(0.48f, 0.49f, 0.42f, 1.0f), "classic tactical multiplayer");
+    ImGui::Dummy(ImVec2(0.0f, 8.0f));
+
+    ImGui::SetCursorPosX(48.0f);
+    if (classicMenuItem("GRAJ / SERWERY")) action = MainMenuAction::Servers;
+    ImGui::SetCursorPosX(48.0f);
+    if (classicMenuItem("USTAWIENIA")) action = MainMenuAction::Settings;
+    ImGui::SetCursorPosX(48.0f);
+    if (classicMenuItem("WYJSCIE")) action = MainMenuAction::Quit;
+
+    ImGui::SetCursorPos(ImVec2(48.0f, io.DisplaySize.y - 30.0f));
+    ImGui::TextColored(ImVec4(0.36f, 0.37f, 0.32f, 1.0f), "LegacyStrike 0.4.0  |  open source prototype");
+    ImGui::End();
+    return action;
+}
+
+ServerMenuAction MenuController::renderServers(
+    char* nickname,
+    std::size_t nicknameCapacity,
+    char* serverAddress,
+    std::size_t serverAddressCapacity,
+    const std::vector<ServerBrowserEntry>& servers) {
+    ServerMenuAction action = ServerMenuAction::None;
+    ImGuiIO& io = ImGui::GetIO();
+    ImGui::SetNextWindowPos(ImVec2(io.DisplaySize.x * 0.5f, io.DisplaySize.y * 0.5f), ImGuiCond_Always, ImVec2(0.5f, 0.5f));
+    ImGui::SetNextWindowSize(ImVec2(1020.0f, 610.0f));
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowRounding, 0.0f);
+    ImGui::PushStyleColor(ImGuiCol_WindowBg, ImVec4(0.105f, 0.11f, 0.085f, 0.985f));
+    ImGui::PushStyleColor(ImGuiCol_Border, ImVec4(0.47f, 0.48f, 0.37f, 1.0f));
+    ImGui::Begin("##servers", nullptr, ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoMove);
+
+    ImGui::SetWindowFontScale(1.15f);
+    ImGui::TextColored(ImVec4(0.88f, 0.86f, 0.72f, 1.0f), "LISTA SERWEROW");
+    ImGui::SetWindowFontScale(1.0f);
+    ImGui::Separator();
+
+    if (ImGui::BeginTable("##server_table", 5, ImGuiTableFlags_RowBg | ImGuiTableFlags_BordersInnerH | ImGuiTableFlags_SizingStretchProp, ImVec2(0, 365))) {
+        ImGui::TableSetupColumn("NAZWA SERWERA", ImGuiTableColumnFlags_WidthStretch, 2.6f);
+        ImGui::TableSetupColumn("GRACZE", ImGuiTableColumnFlags_WidthFixed, 95.0f);
+        ImGui::TableSetupColumn("PING", ImGuiTableColumnFlags_WidthFixed, 75.0f);
+        ImGui::TableSetupColumn("TRYB GRY", ImGuiTableColumnFlags_WidthStretch, 1.2f);
+        ImGui::TableSetupColumn("LOKALIZACJA", ImGuiTableColumnFlags_WidthStretch, 1.0f);
+        ImGui::TableHeadersRow();
+
+        for (int i = 0; i < static_cast<int>(servers.size()); ++i) {
+            const auto& server = servers[static_cast<std::size_t>(i)];
+            ImGui::TableNextRow();
+            ImGui::TableSetColumnIndex(0);
+            const std::string label = (server.online ? "" : "[OFFLINE] ") + server.name + "##srv" + std::to_string(i);
+            if (ImGui::Selectable(label.c_str(), selectedServer_ == i, ImGuiSelectableFlags_SpanAllColumns)) { selectedServer_ = i; std::snprintf(serverAddress, serverAddressCapacity, "%s", server.address.c_str()); }
+            ImGui::TableSetColumnIndex(1); ImGui::Text("%u / %u", server.players, server.maxPlayers);
+            ImGui::TableSetColumnIndex(2); ImGui::Text("%ums", server.online ? server.ping : 0u);
+            ImGui::TableSetColumnIndex(3); ImGui::TextUnformatted(server.gameMode.c_str());
+            ImGui::TableSetColumnIndex(4); ImGui::TextUnformatted(server.location.c_str());
+        }
+        ImGui::EndTable();
+    }
+
+    if (!servers.empty()) selectedServer_ = (std::clamp)(selectedServer_, 0, static_cast<int>(servers.size()) - 1);
+
+    ImGui::Separator();
+    ImGui::TextUnformatted("Nick"); ImGui::SameLine(); ImGui::SetNextItemWidth(240); ImGui::InputText("##server_nick", nickname, nicknameCapacity);
+    ImGui::SameLine(); ImGui::TextUnformatted("Adres"); ImGui::SameLine(); ImGui::SetNextItemWidth(260); ImGui::InputText("##server_address", serverAddress, serverAddressCapacity);
+    ImGui::Dummy(ImVec2(0, 10));
+
+    if (classicDialogButton("POLACZ", ImVec2(130, 34))) action = ServerMenuAction::Connect;
+    ImGui::SameLine();
+    if (classicDialogButton("ODSWIEZ", ImVec2(130, 34))) action = ServerMenuAction::Refresh;
+    ImGui::SameLine();
+    if (classicDialogButton("WSTECZ", ImVec2(130, 34))) action = ServerMenuAction::Back;
+
+    ImGui::End();
+    ImGui::PopStyleColor(2);
+    ImGui::PopStyleVar();
+    return action;
+}
+
+SettingsMenuAction MenuController::renderSettings(MenuSettingsBinding b) {
+    SettingsMenuAction action = SettingsMenuAction::None;
+    ImGuiIO& io = ImGui::GetIO();
+    ImGui::SetNextWindowPos(ImVec2(io.DisplaySize.x * 0.5f, io.DisplaySize.y * 0.5f), ImGuiCond_Always, ImVec2(0.5f, 0.5f));
+    ImGui::SetNextWindowSize(ImVec2(690.0f, 485.0f));
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowRounding, 0.0f);
+    ImGui::PushStyleColor(ImGuiCol_WindowBg, ImVec4(0.105f, 0.11f, 0.085f, 0.985f));
+    ImGui::PushStyleColor(ImGuiCol_Border, ImVec4(0.47f, 0.48f, 0.37f, 1.0f));
+    ImGui::Begin("##options", nullptr, ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoMove);
+
+    ImGui::TextColored(ImVec4(0.88f, 0.86f, 0.72f, 1.0f), "OPCJE");
+    ImGui::Separator();
+
+    const char* tabs[] = {"MULTIPLAYER", "KLAWIATURA", "MYSZ", "DZWIEK", "WIDEO"};
+    for (int i = 0; i < 5; ++i) {
+        if (i) ImGui::SameLine();
+        ImGui::PushStyleColor(ImGuiCol_Button, i == settingsTab_ ? ImVec4(0.34f, 0.35f, 0.27f, 1.0f) : ImVec4(0.20f, 0.21f, 0.17f, 1.0f));
+        if (ImGui::Button(tabs[i], ImVec2(122, 26))) settingsTab_ = i;
+        ImGui::PopStyleColor();
+    }
+
+    ImGui::Dummy(ImVec2(0, 8));
+    ImGui::BeginChild("##option_body", ImVec2(0, 335), true);
+    if (settingsTab_ == 0) {
+        ImGui::TextUnformatted("Nazwa gracza");
+        ImGui::SetNextItemWidth(310);
+        ImGui::InputText("##settings_nick", b.nickname, b.nicknameCapacity);
+        ImGui::Dummy(ImVec2(0, 12));
+        ImGui::TextDisabled("Ustawienia sieciowe i avatar pojawia sie w kolejnych wersjach.");
+    } else if (settingsTab_ == 1) {
+        if (ImGui::BeginTable("##binds", 2, ImGuiTableFlags_RowBg | ImGuiTableFlags_BordersInnerH)) {
+            ImGui::TableSetupColumn("AKCJA");
+            ImGui::TableSetupColumn("KLAWISZ");
+            const char* binds[][2] = {
+                {"Do przodu", "W"}, {"Do tylu", "S"}, {"W lewo", "A"}, {"W prawo", "D"},
+                {"Skok", "SPACE"}, {"Przeladowanie", "R"}, {"Pistolet", "2"}, {"Noz", "3"},
+                {"Bron podstawowa AK-47", "1"}, {"Pistolet Deagle", "2"}, {"Noz", "3"}, {"Czat druzynowy", "T"}, {"Czat globalny", "Y"}, {"Reka broni", "H"},
+                {"Kamera 1P/3P (dev)", "K"}, {"Tabela wynikow", "TAB"}
+            };
+            for (const auto& row : binds) {
+                ImGui::TableNextRow();
+                ImGui::TableSetColumnIndex(0); ImGui::TextUnformatted(row[0]);
+                ImGui::TableSetColumnIndex(1); ImGui::TextUnformatted(row[1]);
+            }
+            ImGui::EndTable();
+        }
+    } else if (settingsTab_ == 2) {
+        ImGui::TextUnformatted("Czulosc myszy");
+        ImGui::SetNextItemWidth(360);
+        ImGui::SliderFloat("##sensitivity", b.sensitivity, 0.02f, 0.30f, "%.2f");
+        ImGui::Checkbox("Odwroc os pionowa myszy", b.reverseMouseY);
+        ImGui::Checkbox("Surowe wejscie myszy (raw input)", b.rawMouse);
+        ImGui::Dummy(ImVec2(0, 10));
+        ImGui::TextDisabled("Domyslnie ruch myszy odpowiada kierunkowi kamery.");
+    } else if (settingsTab_ == 3) {
+        ImGui::TextUnformatted("Glosnosc glowna");
+        ImGui::SetNextItemWidth(360);
+        float volumePercent = *b.masterVolume * 100.0f;
+        if (ImGui::SliderFloat("##volume", &volumePercent, 0.0f, 100.0f, "%.0f%%", ImGuiSliderFlags_None)) {
+            *b.masterVolume = volumePercent / 100.0f;
+        }
+        ImGui::TextDisabled("wieloglosowy WAV - dzwieki nie przerywaja sie wzajemnie.");
+    } else if (settingsTab_ == 4) {
+        ImGui::TextUnformatted("Wideo");
+        ImGui::Checkbox("Synchronizacja pionowa (VSync)", b.vsync);
+        ImGui::Text("FOV: 85 (stale)");
+        ImGui::Text("Rozdzielczosc okna: dynamiczna");
+        ImGui::Separator();
+        ImGui::TextUnformatted("Celownik");
+        ImGui::SetNextItemWidth(360);
+        ImGui::SliderFloat("Wielkosc##crosshair", b.crosshairSize, 0.5f, 3.0f, "%.2fx");
+        ImGui::ColorEdit3("Kolor##crosshair", b.crosshairColor, ImGuiColorEditFlags_NoInputs);
+    }
+    ImGui::EndChild();
+
+    if (classicDialogButton("OK", ImVec2(95, 27))) action = SettingsMenuAction::Accept;
+    ImGui::SameLine();
+    if (classicDialogButton("ANULUJ", ImVec2(95, 27))) action = SettingsMenuAction::Cancel;
+    ImGui::SameLine();
+    if (classicDialogButton("ZASTOSUJ", ImVec2(105, 27))) action = SettingsMenuAction::Apply;
+
+    ImGui::End();
+    ImGui::PopStyleColor(2);
+    ImGui::PopStyleVar();
+    return action;
+}
+
+PauseMenuAction MenuController::renderPauseMenu() {
+    PauseMenuAction action = PauseMenuAction::None;
+    ImGuiIO& io = ImGui::GetIO();
+    ImGui::SetNextWindowPos(ImVec2(0, 0));
+    ImGui::SetNextWindowSize(io.DisplaySize);
+    ImGui::SetNextWindowBgAlpha(0.30f);
+    ImGui::Begin("##pause_overlay", nullptr,
+        ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoSavedSettings);
+
+    const float blockY = (std::max)(40.0f, io.DisplaySize.y - 235.0f);
+    ImGui::SetCursorPos(ImVec2(48.0f, blockY));
+    ImGui::TextColored(ImVec4(0.84f, 0.78f, 0.56f, 1.0f), "LEGACYSTRIKE");
+    ImGui::Dummy(ImVec2(0, 5));
+    ImGui::SetCursorPosX(48.0f);
+    if (classicMenuItem("WROC DO GRY")) action = PauseMenuAction::Resume;
+    ImGui::SetCursorPosX(48.0f);
+    if (classicMenuItem("USTAWIENIA")) action = PauseMenuAction::Settings;
+    ImGui::SetCursorPosX(48.0f);
+    if (classicMenuItem("ROZLACZ")) action = PauseMenuAction::Disconnect;
+    ImGui::End();
+    return action;
+}
+
+void MenuController::applyStyle() {
+    ImGui::GetIO().FontGlobalScale = 1.75f;
+    ImGuiStyle& style = ImGui::GetStyle();
+    style.WindowRounding = 0.0f;
+    style.ChildRounding = 0.0f;
+    style.FrameRounding = 0.0f;
+    style.GrabRounding = 0.0f;
+    style.WindowBorderSize = 1.0f;
+    style.FrameBorderSize = 1.0f;
+    style.WindowPadding = ImVec2(12.0f, 10.0f);
+    style.FramePadding = ImVec2(6.0f, 4.0f);
+    style.ItemSpacing = ImVec2(8.0f, 7.0f);
+
+    auto& c = style.Colors;
+    c[ImGuiCol_Text] = ImVec4(0.82f, 0.82f, 0.74f, 1.0f);
+    c[ImGuiCol_TextDisabled] = ImVec4(0.46f, 0.47f, 0.41f, 1.0f);
+    c[ImGuiCol_WindowBg] = ImVec4(0.105f, 0.11f, 0.085f, 0.98f);
+    c[ImGuiCol_ChildBg] = ImVec4(0.075f, 0.080f, 0.064f, 0.70f);
+    c[ImGuiCol_Border] = ImVec4(0.47f, 0.48f, 0.37f, 1.0f);
+    c[ImGuiCol_FrameBg] = ImVec4(0.15f, 0.16f, 0.13f, 1.0f);
+    c[ImGuiCol_FrameBgHovered] = ImVec4(0.20f, 0.21f, 0.17f, 1.0f);
+    c[ImGuiCol_FrameBgActive] = ImVec4(0.23f, 0.24f, 0.19f, 1.0f);
+    c[ImGuiCol_Button] = ImVec4(0.24f, 0.25f, 0.20f, 1.0f);
+    c[ImGuiCol_ButtonHovered] = ImVec4(0.34f, 0.35f, 0.27f, 1.0f);
+    c[ImGuiCol_ButtonActive] = ImVec4(0.18f, 0.19f, 0.15f, 1.0f);
+    c[ImGuiCol_Header] = ImVec4(0.27f, 0.28f, 0.22f, 1.0f);
+    c[ImGuiCol_HeaderHovered] = ImVec4(0.36f, 0.37f, 0.28f, 1.0f);
+    c[ImGuiCol_SliderGrab] = ImVec4(0.68f, 0.62f, 0.35f, 1.0f);
+    c[ImGuiCol_SliderGrabActive] = ImVec4(0.85f, 0.72f, 0.33f, 1.0f);
+    c[ImGuiCol_CheckMark] = ImVec4(0.90f, 0.74f, 0.30f, 1.0f);
+}
+
+} 
