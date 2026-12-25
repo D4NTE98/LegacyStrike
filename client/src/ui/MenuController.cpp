@@ -53,33 +53,34 @@ bool MenuController::classicDialogButton(const char* label, const ImVec2& size) 
     return result;
 }
 
-MainMenuAction MenuController::renderMainMenu(const char* nickname) {
+MainMenuAction MenuController::renderMainMenu(const char* nickname, int activePage) {
     MainMenuAction action = MainMenuAction::None;
+    if(activePage >= 0) mainTab_ = activePage;
     const auto size = ImGui::GetIO().DisplaySize;
     ImGui::SetNextWindowPos(ImVec2(0, 0));
     ImGui::SetNextWindowSize(size);
     ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(0, 0));
-    ImGui::PushStyleColor(ImGuiCol_WindowBg, ImVec4(.10f,.15f,.20f,1));
-    ImGui::PushStyleColor(ImGuiCol_ChildBg, ImVec4(.10f,.15f,.20f,.94f));
-    ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(.18f,.25f,.31f,1));
-    ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(.28f,.40f,.49f,1));
-    ImGui::PushStyleColor(ImGuiCol_Border, ImVec4(.32f,.42f,.49f,.65f));
-    ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(.88f,.92f,.95f,1));
+    ImGui::PushStyleColor(ImGuiCol_WindowBg, ImVec4(.17f,.19f,.13f,1));
+    ImGui::PushStyleColor(ImGuiCol_ChildBg, ImVec4(.17f,.19f,.13f,.94f));
+    ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(.27f,.30f,.21f,1));
+    ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(.39f,.42f,.29f,1));
+    ImGui::PushStyleColor(ImGuiCol_Border, ImVec4(.48f,.50f,.35f,.65f));
+    ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(.91f,.89f,.78f,1));
     ImGui::Begin("##legacy_main", nullptr, ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove |
         ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoScrollbar);
     auto* draw = ImGui::GetWindowDrawList();
-    draw->AddRectFilledMultiColor(ImVec2(0,0), size, IM_COL32(105,135,153,255),
-        IM_COL32(53,76,94,255), IM_COL32(13,22,31,255), IM_COL32(24,38,49,255));
+    draw->AddRectFilledMultiColor(ImVec2(0,0), size, IM_COL32(91,99,66,255),
+        IM_COL32(62,70,47,255), IM_COL32(19,23,15,255), IM_COL32(35,42,26,255));
     const char* tabs[] = {"HOME","PLAY","INVENTORY","PROFILE","OPTIONS","EXIT"};
     const float navWidth = (size.x - 5.0f * ImGui::GetStyle().ItemSpacing.x) / 6.0f;
     for (int i=0;i<6;++i) {
         if(i) ImGui::SameLine();
-        ImGui::PushStyleColor(ImGuiCol_Button, i==mainTab_ ? ImVec4(.30f,.44f,.55f,1) : ImVec4(.12f,.18f,.24f,1));
+        ImGui::PushStyleColor(ImGuiCol_Button, i==mainTab_ ? ImVec4(.39f,.43f,.27f,1) : ImVec4(.20f,.23f,.16f,1));
         if(ImGui::Button(tabs[i],ImVec2(navWidth,48))) {
-            if(i==1) action=MainMenuAction::Servers;
-            else if(i==4) action=MainMenuAction::Settings;
+            if(i==1) { mainTab_=1; action=MainMenuAction::Servers; }
+            else if(i==4) { mainTab_=4; action=MainMenuAction::Settings; }
             else if(i==5) action=MainMenuAction::Quit;
-            else mainTab_=i;
+            else { mainTab_=i; if(activePage>=0) action=MainMenuAction::Home; }
         }
         ImGui::PopStyleColor();
     }
@@ -89,12 +90,15 @@ MainMenuAction MenuController::renderMainMenu(const char* nickname) {
     ImGui::SetWindowFontScale(1.3f);
     ImGui::TextUnformatted("LEGACYSTRIKE");
     ImGui::SetWindowFontScale(1.0f);
+    if(activePage>=0) {
+        ImGui::End(); ImGui::PopStyleColor(6); ImGui::PopStyleVar(); return action;
+    }
     ImGui::SetCursorPos(ImVec2(margin,120));
     ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding,ImVec2(16,16));
     const float height=(std::max)(160.0f,size.y-160);
     const float sidebar=width*.30f;
     ImGui::BeginChild("##profile_side",ImVec2(sidebar,height),true,ImGuiWindowFlags_AlwaysUseWindowPadding);
-    ImGui::TextColored(ImVec4(.53f,.76f,.91f,1),"PLAYER PROFILE");
+    ImGui::TextColored(ImVec4(.91f,.72f,.32f,1),"PLAYER PROFILE");
     ImGui::Separator();
     ImGui::TextUnformatted(nickname && *nickname ? nickname : "Player");
     ImGui::TextColored(ImVec4(.87f,.73f,.39f,1),"UNRANKED");
@@ -130,7 +134,7 @@ MainMenuAction MenuController::renderMainMenu(const char* nickname) {
         ImGui::TextUnformatted("Competitive rank: Unranked");
         ImGui::TextDisabled("Online statistics and rank progression are not connected.");
     } else {
-        ImGui::TextColored(ImVec4(.53f,.76f,.91f,1),"WELCOME TO LEGACYSTRIKE");
+        ImGui::TextColored(ImVec4(.91f,.72f,.32f,1),"WELCOME TO LEGACYSTRIKE");
         ImGui::Separator();
         ImGui::SetWindowFontScale(1.35f);
         ImGui::TextUnformatted("CLASSIC TACTICAL MULTIPLAYER");
@@ -159,7 +163,8 @@ ServerMenuAction MenuController::renderServers(
     ServerMenuAction action = ServerMenuAction::None;
     ImGuiIO& io = ImGui::GetIO();
     ImGui::SetNextWindowPos(ImVec2(io.DisplaySize.x * 0.5f, io.DisplaySize.y * 0.5f), ImGuiCond_Always, ImVec2(0.5f, 0.5f));
-    ImGui::SetNextWindowSize(ImVec2(1020.0f, 610.0f));
+    ImGui::SetNextWindowPos(ImVec2(io.DisplaySize.x*.09f,120));
+    ImGui::SetNextWindowSize(ImVec2(io.DisplaySize.x*.82f,(std::max)(160.0f,io.DisplaySize.y-160)));
     ImGui::PushStyleVar(ImGuiStyleVar_WindowRounding, 0.0f);
     ImGui::PushStyleColor(ImGuiCol_WindowBg, ImVec4(0.105f, 0.11f, 0.085f, 0.985f));
     ImGui::PushStyleColor(ImGuiCol_Border, ImVec4(0.47f, 0.48f, 0.37f, 1.0f));
@@ -170,7 +175,7 @@ ServerMenuAction MenuController::renderServers(
     ImGui::SetWindowFontScale(1.0f);
     ImGui::Separator();
 
-    if (ImGui::BeginTable("##server_table", 5, ImGuiTableFlags_RowBg | ImGuiTableFlags_BordersInnerH | ImGuiTableFlags_SizingStretchProp, ImVec2(0, 365))) {
+    if (ImGui::BeginTable("##server_table", 5, ImGuiTableFlags_RowBg | ImGuiTableFlags_BordersInnerH | ImGuiTableFlags_SizingStretchProp, ImVec2(0, (std::max)(90.0f,io.DisplaySize.y-345)))) {
         ImGui::TableSetupColumn("NAZWA SERWERA", ImGuiTableColumnFlags_WidthStretch, 2.6f);
         ImGui::TableSetupColumn("GRACZE", ImGuiTableColumnFlags_WidthFixed, 95.0f);
         ImGui::TableSetupColumn("PING", ImGuiTableColumnFlags_WidthFixed, 75.0f);
@@ -215,7 +220,8 @@ SettingsMenuAction MenuController::renderSettings(MenuSettingsBinding b) {
     SettingsMenuAction action = SettingsMenuAction::None;
     ImGuiIO& io = ImGui::GetIO();
     ImGui::SetNextWindowPos(ImVec2(io.DisplaySize.x * 0.5f, io.DisplaySize.y * 0.5f), ImGuiCond_Always, ImVec2(0.5f, 0.5f));
-    ImGui::SetNextWindowSize(ImVec2(690.0f, 485.0f));
+    ImGui::SetNextWindowPos(ImVec2(io.DisplaySize.x*.09f,120));
+    ImGui::SetNextWindowSize(ImVec2(io.DisplaySize.x*.82f,(std::max)(160.0f,io.DisplaySize.y-160)));
     ImGui::PushStyleVar(ImGuiStyleVar_WindowRounding, 0.0f);
     ImGui::PushStyleColor(ImGuiCol_WindowBg, ImVec4(0.105f, 0.11f, 0.085f, 0.985f));
     ImGui::PushStyleColor(ImGuiCol_Border, ImVec4(0.47f, 0.48f, 0.37f, 1.0f));
@@ -233,7 +239,7 @@ SettingsMenuAction MenuController::renderSettings(MenuSettingsBinding b) {
     }
 
     ImGui::Dummy(ImVec2(0, 8));
-    ImGui::BeginChild("##option_body", ImVec2(0, 335), true);
+    ImGui::BeginChild("##option_body", ImVec2(0, (std::max)(90.0f,io.DisplaySize.y-310)), true);
     if (settingsTab_ == 0) {
         ImGui::TextUnformatted("Nazwa gracza");
         ImGui::SetNextItemWidth(310);
@@ -322,7 +328,13 @@ PauseMenuAction MenuController::renderPauseMenu() {
 }
 
 void MenuController::applyStyle() {
-    ImGui::GetIO().FontGlobalScale = 1.75f;
+    auto& io = ImGui::GetIO();
+    ImFont* font = nullptr;
+#ifdef _WIN32
+    font = io.Fonts->AddFontFromFileTTF("C:/Windows/Fonts/tahoma.ttf", 17.0f);
+#endif
+    if (font) io.FontDefault = font;
+    io.FontGlobalScale = font ? 1.0f : 1.35f;
     ImGuiStyle& style = ImGui::GetStyle();
     style.WindowRounding = 0.0f;
     style.ChildRounding = 0.0f;
