@@ -25,7 +25,7 @@
 
 namespace LegacyStrike {
 
-constexpr std::uint32_t kProtocolVersion = 9;
+constexpr std::uint32_t kProtocolVersion = 10;
 constexpr std::uint16_t kDefaultPort = 27015;
 constexpr std::uint16_t kServerTickRate = 128;
 constexpr std::uint16_t kSnapshotRate = 64;
@@ -135,7 +135,8 @@ enum InputButtons : std::uint16_t {
     ButtonReload = 1u << 2u,
     ButtonAltFire = 1u << 3u,
     ButtonDuck = 1u << 4u,
-    ButtonDevAutoGroundStrafe = 1u << 5u
+    ButtonDevAutoGroundStrafe = 1u << 5u,
+    ButtonAutoBhop = 1u << 6u
 };
 
 #pragma pack(push, 1)
