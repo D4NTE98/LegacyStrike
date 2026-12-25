@@ -41,7 +41,8 @@ constexpr double kAk47ReloadTime = 2.43243;
 constexpr double kAk47DeployTime = 1.0;
 constexpr double kKnifeSlashInterval = 0.4; 
 constexpr double kKnifeStabInterval = 1.0; 
-constexpr double kRespawnDelay = 3.0;
+constexpr double kRespawnDelay = 2.0;
+constexpr double kSpawnProtection = 3.0;
 constexpr int kDeagleBodyDamage = 54;
 constexpr int kDeagleHeadDamage = 160;
 constexpr int kAk47BodyDamage = 36;
@@ -410,7 +411,7 @@ void DedicatedServer::tick(float dt) {
             continue;
         }
 
-        if (!client.alive && deathmatch_) { respawn(client); continue; }
+        if (!client.alive && deathmatch_) { if (now >= client.respawnTime) respawn(client); continue; }
         if (!client.alive) {
             client.previousButtons = client.input.buttons;
             continue;
@@ -443,7 +444,7 @@ void DedicatedServer::tick(float dt) {
                 if (client.health == 0) {
                     client.alive = false;
                     client.deaths++;
-                    client.respawnTime = 0.0;
+                    client.respawnTime = now + kRespawnDelay;
                     client.previousButtons = client.input.buttons;
                     continue;
                 }
@@ -731,6 +732,7 @@ void DedicatedServer::fireAk47(ClientSlot& shooter) {
 }
 
 void DedicatedServer::fireHitscan(ClientSlot& shooter, WeaponId weapon, int bodyDamage) {
+    shooter.spawnProtectedUntil = 0.0;
     const float eyeHeight = shooter.movement.ducked ? 1.18f : 1.62f;
     const glm::vec3 origin = shooter.movement.position + glm::vec3(0.0f, eyeHeight, 0.0f);
 
@@ -751,7 +753,7 @@ void DedicatedServer::fireHitscan(ClientSlot& shooter, WeaponId weapon, int body
     float damageScale = 1.0f;
 
     for (auto& target : clients_) {
-        if (!target.active || !target.welcomed || !target.alive || target.id == shooter.id || (!deathmatch_ && target.team == shooter.team)) continue;
+        if (!target.active || !target.welcomed || !target.alive || target.spawnProtectedUntil > nowSeconds() || target.id == shooter.id || (!deathmatch_ && target.team == shooter.team)) continue;
         for (const auto& hitbox : buildPlayerHitboxes(target.movement.position, target.movement.ducked)) {
             float t{};
             if (rayAabb(origin, dir, hitbox.center, hitbox.halfExtents, t) && t < bestDistance) {
@@ -765,7 +767,7 @@ void DedicatedServer::fireHitscan(ClientSlot& shooter, WeaponId weapon, int body
 
     BotSlot* bestBot = nullptr;
     for (auto& bot : bots_) {
-        if (!bot.active || !bot.alive || (!deathmatch_ && bot.team == shooter.team)) continue;
+        if (!bot.active || !bot.alive || bot.spawnProtectedUntil > nowSeconds() || (!deathmatch_ && bot.team == shooter.team)) continue;
         for (const auto& hitbox : buildPlayerHitboxes(bot.movement.position, bot.movement.ducked)) {
             float t{};
             if (rayAabb(origin, dir, hitbox.center, hitbox.halfExtents, t) && t < bestDistance) {
@@ -788,6 +790,7 @@ void DedicatedServer::fireHitscan(ClientSlot& shooter, WeaponId weapon, int body
 }
 
 void DedicatedServer::fireKnife(ClientSlot& shooter, bool altFire) {
+    shooter.spawnProtectedUntil = 0.0;
     const glm::vec3 origin = shooter.movement.position + glm::vec3(0.0f, 1.30f, 0.0f);
     const glm::vec3 dir = aimDirection(shooter.input.yaw, shooter.input.pitch * 0.35f);
     const float range = altFire ? 1.55f : 1.85f;
@@ -796,7 +799,7 @@ void DedicatedServer::fireKnife(ClientSlot& shooter, bool altFire) {
     ClientSlot* bestTarget = nullptr;
     float bestDistance = wall.hit ? (std::min)(range, wall.distance) : range;
     for (auto& target : clients_) {
-        if (!target.active || !target.welcomed || !target.alive || target.id == shooter.id || (!deathmatch_ && target.team == shooter.team)) continue;
+        if (!target.active || !target.welcomed || !target.alive || target.spawnProtectedUntil > nowSeconds() || target.id == shooter.id || (!deathmatch_ && target.team == shooter.team)) continue;
         float t{};
         const glm::vec3 body = target.movement.position + glm::vec3(0.0f, 1.05f, 0.0f);
         if (raySphere(origin, dir, body, 0.52f, t) && t < bestDistance) {
@@ -833,7 +836,7 @@ void DedicatedServer::damageTarget(
     target.hasAk47 = false;
     target.hasDeagle = true;
     target.deaths++;
-    target.respawnTime = 0.0;
+    target.respawnTime = nowSeconds() + kRespawnDelay;
     shooter.frags++;
     const int reward = headshot ? kHeadshotReward : kKillReward;
     shooter.money = (std::min)(kMaxMoney, shooter.money + reward);
@@ -854,21 +857,36 @@ glm::vec3 DedicatedServer::randomSpawn() {
     std::uniform_int_distribution<std::size_t> pick(0,spawns.size()-1);
     std::uniform_real_distribution<float> offset(-12.0f,12.0f);
     glm::vec3 fallback = spawns[pick(rng)].position;
-    for (int i=0;i<32;++i) {
+    float bestScore = -1.0f;
+    auto evaluate = [&](const glm::vec3& candidate) {
+        if (map_.isPlayerSolid(candidate) || !map_.isGrounded(candidate)) return;
+        float nearest = 1000.0f;
+        int exposed = 0;
+        auto check = [&](const glm::vec3& pos) {
+            const float distance = glm::length(pos-candidate);
+            nearest = (std::min)(nearest,distance);
+            if (distance > 25.0f || distance < 0.01f) return;
+            const auto ray = map_.raycastWorldDetailed(candidate+glm::vec3(0,1.3f,0),(pos-candidate)/distance,distance);
+            if (!ray.hit || ray.distance >= distance-0.15f) ++exposed;
+        };
+        for (const auto& c:clients_) if(c.active&&c.alive) check(c.movement.position);
+        for (const auto& b:bots_) if(b.active&&b.alive) check(b.movement.position);
+        const float score = (std::min)(nearest,40.0f) / (1.0f+exposed*0.75f);
+        if (score > bestScore) { bestScore=score; fallback=candidate; }
+    };
+    for (const auto& spawn:spawns) evaluate(spawn.position);
+    for (int i=0;i<64;++i) {
         const auto base = spawns[pick(rng)].position;
         const auto candidate = base + glm::vec3(offset(rng),0,offset(rng));
-        if (map_.isPlayerSolid(candidate) || !map_.isGrounded(candidate)) continue;
         if (glm::length(map_.tracePlayerMove(base,candidate)-candidate)>0.1f) continue;
-        bool occupied=false;
-        for (const auto& c:clients_) if(c.active&&c.alive&&glm::length(c.movement.position-candidate)<2.0f) occupied=true;
-        for (const auto& b:bots_) if(b.active&&b.alive&&glm::length(b.movement.position-candidate)<2.0f) occupied=true;
-        if (!occupied) return candidate;
+        evaluate(candidate);
     }
     return fallback;
 }
 
 void DedicatedServer::respawn(ClientSlot& slot, bool resetScore) {
-    slot.alive = true;
+    slot.alive = false;
+    slot.spawnProtectedUntil = deathmatch_ ? nowSeconds() + kSpawnProtection : 0.0;
     slot.health = 100;
     slot.armor = 0;
     slot.deagleAmmo = 7;
@@ -897,6 +915,7 @@ void DedicatedServer::respawn(ClientSlot& slot, bool resetScore) {
     }
     slot.movement = MovementState{};
     slot.movement.position = deathmatch_ ? randomSpawn() : map_.spawnFor(static_cast<size_t>(slot.id - 1), slot.team > 0 ? slot.team : 0);
+    slot.alive = true;
     slot.movement.grounded = map_.isGrounded(slot.movement.position);
 }
 
@@ -1038,13 +1057,13 @@ bool DedicatedServer::removeBot(int team) {
 }
 
 void DedicatedServer::respawnBot(BotSlot& bot) {
-    bot.alive=true; bot.health=100; bot.armor=0; bot.weapon=WeaponId::AK47; bot.ammo=30; bot.reserveAmmo=90; bot.nextFireTime=0; bot.respawnTime=0;
-    bot.movement=MovementState{}; bot.movement.position=deathmatch_ ? randomSpawn() : map_.spawnFor(static_cast<size_t>(bot.id%16), bot.team); bot.movement.grounded=map_.isGrounded(bot.movement.position);
+    bot.alive=false; bot.spawnProtectedUntil=deathmatch_ ? nowSeconds()+kSpawnProtection : 0.0; bot.health=100; bot.armor=0; bot.weapon=WeaponId::AK47; bot.ammo=30; bot.reserveAmmo=90; bot.nextFireTime=0; bot.respawnTime=0;
+    bot.movement=MovementState{}; bot.movement.position=deathmatch_ ? randomSpawn() : map_.spawnFor(static_cast<size_t>(bot.id%16), bot.team); bot.movement.grounded=map_.isGrounded(bot.movement.position); bot.alive=true;
 }
 
 void DedicatedServer::damageBot(ClientSlot& shooter, BotSlot& target, int damage, bool headshot, const glm::vec3& hitPosition, const glm::vec3& hitNormal) {
     target.health -= damage; broadcastEvent(GameEventType::BloodImpact, shooter.weapon, shooter.id, target.id, hitPosition, hitNormal, headshot?EventFlagHeadshot:EventFlagNone);
-    if (target.health>0) return; target.health=0; target.alive=false; target.deaths++; target.respawnTime=0.0; shooter.frags++; const int reward=headshot?kHeadshotReward:kKillReward; shooter.money=(std::min)(kMaxMoney,shooter.money+reward); sendNotification(shooter.peer,NotificationType::Economy,"+$"+std::to_string(reward)+(headshot?" headshot kill.":" enemy kill."));
+    if (target.health>0) return; target.health=0; target.alive=false; target.deaths++; target.respawnTime=nowSeconds()+kRespawnDelay; shooter.frags++; const int reward=headshot?kHeadshotReward:kKillReward; shooter.money=(std::min)(kMaxMoney,shooter.money+reward); sendNotification(shooter.peer,NotificationType::Economy,"+$"+std::to_string(reward)+(headshot?" headshot kill.":" enemy kill."));
     broadcastEvent(GameEventType::PlayerKilled, shooter.weapon, shooter.id, target.id, hitPosition, hitNormal, headshot?EventFlagHeadshot:EventFlagNone, true);
     std::cout << "[kill] " << shooter.name << " > " << target.name << " [" << weaponLogName(shooter.weapon) << "]\n";
 }
@@ -1052,12 +1071,12 @@ void DedicatedServer::damageBot(ClientSlot& shooter, BotSlot& target, int damage
 void DedicatedServer::tickBots(float dt, double now) {
     for (auto& bot : bots_) {
         if (!bot.active) continue;
-        if (!bot.alive && deathmatch_) { respawnBot(bot); continue; }
+        if (!bot.alive && deathmatch_) { if (matchPhase_ == MatchPhase::Running && now >= bot.respawnTime) respawnBot(bot); continue; }
         if (!bot.alive) continue;
         if (!botsAiEnabled_ || matchPhase_!=MatchPhase::Running) { bot.movement.velocity=glm::vec3(0); continue; }
         ClientSlot* target=nullptr; BotSlot* botTarget=nullptr; float best=1e9f;
-        for (auto& c:clients_) if(c.active&&c.welcomed&&c.alive&&(deathmatch_||c.team!=bot.team)) { float d=glm::length(c.movement.position-bot.movement.position); if(d<best){best=d;target=&c;botTarget=nullptr;} }
-        for (auto& other:bots_) if(other.active&&other.alive&&other.id!=bot.id&&(deathmatch_||other.team!=bot.team)) { float d=glm::length(other.movement.position-bot.movement.position); if(d<best){best=d;target=nullptr;botTarget=&other;} }
+        for (auto& c:clients_) if(c.active&&c.welcomed&&c.alive&&c.spawnProtectedUntil<=now&&(deathmatch_||c.team!=bot.team)) { float d=glm::length(c.movement.position-bot.movement.position); if(d<best){best=d;target=&c;botTarget=nullptr;} }
+        for (auto& other:bots_) if(other.active&&other.alive&&other.spawnProtectedUntil<=now&&other.id!=bot.id&&(deathmatch_||other.team!=bot.team)) { float d=glm::length(other.movement.position-bot.movement.position); if(d<best){best=d;target=nullptr;botTarget=&other;} }
         const bool hasTarget = target || botTarget;
         const glm::vec3 targetPos = target ? target->movement.position : botTarget ? botTarget->movement.position : bot.movement.position;
         glm::vec3 delta=targetPos-bot.movement.position;
@@ -1089,11 +1108,11 @@ void DedicatedServer::tickBots(float dt, double now) {
             if (bot.health == 0) {
                 bot.alive = false;
                 bot.deaths++;
-                bot.respawnTime = 0.0;
+                bot.respawnTime = now + kRespawnDelay;
                 continue;
             }
         }
-        if (visible && best<22.0f && now>=bot.nextFireTime) {
+        if (visible && best<22.0f && now>=bot.nextFireTime && now>=bot.spawnProtectedUntil) {
             glm::vec3 origin=bot.movement.position+glm::vec3(0,1.62f,0), aim=targetPos+glm::vec3(0,1.15f,0)-origin; float dist=glm::length(aim); if(dist>0.001f) aim/=dist;
             RaycastHit wall=map_.raycastWorldDetailed(origin,aim,dist); if(!wall.hit || wall.distance>=dist-0.15f) {
                 if (bot.ammo <= 0) {
