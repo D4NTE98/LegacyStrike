@@ -464,6 +464,12 @@ PauseMenuAction MenuController::renderPauseMenu() {
     return action;
 }
 
+ImTextureID weaponMenuArtwork(const std::string& path, float& aspect) {
+    const auto art = rankArtwork(path);
+    aspect = art.aspect;
+    return (ImTextureID)(intptr_t)art.texture;
+}
+
 void MenuController::applyStyle() {
     auto& io = ImGui::GetIO();
     ImFont* font = nullptr;
