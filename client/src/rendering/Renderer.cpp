@@ -24,6 +24,8 @@
 
 #include <GLFW/glfw3.h>
 #include <algorithm>
+#include <map>
+#include <cstddef>
 #include <array>
 #include <cctype>
 #include <cmath>
@@ -172,6 +174,72 @@ void main() {
 };
 
 WorldLighting worldLighting;
+
+struct WorldVertex {
+    GLfloat position[3], normal[3], uv[2], color[4];
+};
+
+struct WorldGeometry {
+    struct Batch { GLuint texture; GLint first; GLsizei count; };
+    using Generate = void (APIENTRY*)(GLsizei, GLuint*);
+    using Bind = void (APIENTRY*)(GLenum, GLuint);
+    using Upload = void (APIENTRY*)(GLenum, std::ptrdiff_t, const void*, GLenum);
+    using Delete = void (APIENTRY*)(GLsizei, const GLuint*);
+    GLuint buffer = 0;
+    Bind bind = nullptr;
+    Delete release = nullptr;
+    std::vector<Batch> batches;
+
+    bool upload(const std::map<GLuint, std::vector<WorldVertex>>& groups) {
+        auto generate = WorldLighting::proc<Generate>("glGenBuffers");
+        bind = WorldLighting::proc<Bind>("glBindBuffer");
+        auto data = WorldLighting::proc<Upload>("glBufferData");
+        release = WorldLighting::proc<Delete>("glDeleteBuffers");
+        if (!generate || !bind || !data || !release) return false;
+        std::vector<WorldVertex> vertices;
+        for (const auto& [texture, group] : groups) {
+            batches.push_back({texture, static_cast<GLint>(vertices.size()), static_cast<GLsizei>(group.size())});
+            vertices.insert(vertices.end(), group.begin(), group.end());
+        }
+        if (vertices.empty()) return false;
+        generate(1, &buffer);
+        if (!buffer) { batches.clear(); return false; }
+        bind(0x8892, buffer);
+        data(0x8892, static_cast<std::ptrdiff_t>(vertices.size()*sizeof(WorldVertex)), vertices.data(), 0x88E4);
+        bind(0x8892, 0);
+        return true;
+    }
+
+    void draw() const {
+        bind(0x8892, buffer);
+        glEnableClientState(GL_VERTEX_ARRAY);
+        glEnableClientState(GL_NORMAL_ARRAY);
+        glEnableClientState(GL_TEXTURE_COORD_ARRAY);
+        glEnableClientState(GL_COLOR_ARRAY);
+        glVertexPointer(3, GL_FLOAT, sizeof(WorldVertex), reinterpret_cast<const void*>(offsetof(WorldVertex, position)));
+        glNormalPointer(GL_FLOAT, sizeof(WorldVertex), reinterpret_cast<const void*>(offsetof(WorldVertex, normal)));
+        glTexCoordPointer(2, GL_FLOAT, sizeof(WorldVertex), reinterpret_cast<const void*>(offsetof(WorldVertex, uv)));
+        glColorPointer(4, GL_FLOAT, sizeof(WorldVertex), reinterpret_cast<const void*>(offsetof(WorldVertex, color)));
+        for (const auto& batch : batches) {
+            if (batch.texture) glEnable(GL_TEXTURE_2D); else glDisable(GL_TEXTURE_2D);
+            glBindTexture(GL_TEXTURE_2D, batch.texture ? batch.texture : worldLighting.white);
+            glDrawArrays(GL_TRIANGLES, batch.first, batch.count);
+        }
+        glDisableClientState(GL_COLOR_ARRAY);
+        glDisableClientState(GL_TEXTURE_COORD_ARRAY);
+        glDisableClientState(GL_NORMAL_ARRAY);
+        glDisableClientState(GL_VERTEX_ARRAY);
+        bind(0x8892, 0);
+    }
+
+    void clear() {
+        if (buffer && release) release(1, &buffer);
+        buffer = 0;
+        batches.clear();
+    }
+};
+
+WorldGeometry worldGeometry;
 
 void configureWorldTexture() {
     using GenerateMipmap = void (APIENTRY*)(GLenum);
@@ -432,39 +500,46 @@ void Renderer::drawSkybox(const Map& map) const {
 
 void Renderer::ensureWorldDisplayList(const Map& map) {
     ensureMapTextures(map);
-    if (worldDisplayList_ != 0u || map.surfaces().empty()) return;
+    if (worldDisplayList_ != 0u || worldGeometry.buffer != 0u || map.surfaces().empty()) return;
 
     worldLighting.init();
-    const GLuint list = glGenLists(1);
-    if (list == 0u) return;
-    worldDisplayList_ = list;
-
     const glm::vec3 sunDirection = glm::normalize(glm::vec3(-0.42f, 0.64f, -0.58f));
-    glNewList(list, GL_COMPILE);
+    std::map<GLuint, std::vector<WorldVertex>> groups;
     for (const auto& surface : map.surfaces()) {
         if (surface.sky || surface.vertices.size() < 3) continue;
-        const bool hasTexture = surface.textureIndex >= 0
+        const bool textured = surface.textureIndex >= 0
             && static_cast<std::size_t>(surface.textureIndex) < mapTextureIds_.size()
             && mapTextureIds_[static_cast<std::size_t>(surface.textureIndex)] != 0u;
-
+        const GLuint texture = textured ? mapTextureIds_[static_cast<std::size_t>(surface.textureIndex)] : 0u;
         const float sun = 0.76f + 0.24f * (std::max)(0.0f, glm::dot(surface.normal, sunDirection));
         const float light = (std::clamp)(surface.light * (worldLighting.program ? 1.0f : sun), 0.20f, 1.12f);
-        if (hasTexture) {
-            glEnable(GL_TEXTURE_2D);
-            glBindTexture(GL_TEXTURE_2D, mapTextureIds_[static_cast<std::size_t>(surface.textureIndex)]);
-            glColor3f(light * 1.02f, light * 0.99f, light * 0.93f);
-        } else {
-            glDisable(GL_TEXTURE_2D);
-            if (worldLighting.program) glBindTexture(GL_TEXTURE_2D, worldLighting.white);
-            const auto color = fallbackColor(surface.textureName);
-            glColor3f(color.r * light, color.g * light, color.b * light * 0.95f);
+        const glm::vec3 color = (textured ? glm::vec3(1.02f, 0.99f, 0.93f) : fallbackColor(surface.textureName)) * light;
+        auto& vertices = groups[texture];
+        for (std::size_t i = 1; i + 1 < surface.vertices.size(); ++i) {
+            for (const auto index : {std::size_t(0), i, i+1}) {
+                const auto& v = surface.vertices[index];
+                vertices.push_back({{v.position.x,v.position.y,v.position.z},
+                    {surface.normal.x,surface.normal.y,surface.normal.z},
+                    {v.uv.x,v.uv.y},{color.r,color.g,color.b,1.0f}});
+            }
         }
+    }
 
-        glNormal3f(surface.normal.x, surface.normal.y, surface.normal.z);
-        glBegin(GL_POLYGON);
-        for (const auto& v : surface.vertices) {
-            if (hasTexture) glTexCoord2f(v.uv.x, v.uv.y);
-            glVertex3f(v.position.x, v.position.y, v.position.z);
+    if (worldGeometry.upload(groups)) return;
+
+    const GLuint list = glGenLists(1);
+    if (!list) return;
+    worldDisplayList_ = list;
+    glNewList(list, GL_COMPILE);
+    for (const auto& [texture, vertices] : groups) {
+        if (texture) glEnable(GL_TEXTURE_2D); else glDisable(GL_TEXTURE_2D);
+        glBindTexture(GL_TEXTURE_2D, texture ? texture : worldLighting.white);
+        glBegin(GL_TRIANGLES);
+        for (const auto& v : vertices) {
+            glColor4fv(v.color);
+            glNormal3fv(v.normal);
+            glTexCoord2fv(v.uv);
+            glVertex3fv(v.position);
         }
         glEnd();
     }
@@ -479,9 +554,10 @@ void Renderer::drawWorld(const Map& map) {
     if (!map.surfaces().empty()) {
         ensureWorldDisplayList(map);
         glColor3f(1.0f, 1.0f, 1.0f);
-        if (worldDisplayList_ != 0u) {
+        if (worldDisplayList_ != 0u || worldGeometry.buffer != 0u) {
             if (worldLighting.program) worldLighting.use(worldLighting.program);
-            glCallList(static_cast<GLuint>(worldDisplayList_));
+            if (worldGeometry.buffer) worldGeometry.draw();
+            else glCallList(static_cast<GLuint>(worldDisplayList_));
             if (worldLighting.program) worldLighting.use(0);
         }
         glDisable(GL_TEXTURE_2D);
@@ -802,6 +878,7 @@ void Renderer::releaseTexture(unsigned int texture) {
 }
 
 void Renderer::clearWorldDisplayList() {
+    worldGeometry.clear();
     if (worldDisplayList_ != 0u) {
         glDeleteLists(static_cast<GLuint>(worldDisplayList_), 1);
         worldDisplayList_ = 0u;
