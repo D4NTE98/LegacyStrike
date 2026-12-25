@@ -476,7 +476,7 @@ struct WorldGeometry {
 WorldGeometry worldGeometry;
 
 struct CascadedShadows {
-    static constexpr int resolution=2048;
+    static constexpr int resolution=3072;
     GLuint fbo=0, textures[3]{};
     glm::mat4 matrices[3]{};
     HdrTarget::Bind bind=nullptr;
@@ -958,24 +958,17 @@ void Renderer::drawPlayers(const ServerSnapshotPacket& snapshot, std::uint32_t l
         const auto& textures = player.team == 1 ? arcticTextures_ : gsg9Textures_;
 
         if (model.loaded()) {
-            int sequence = model.sequenceIndex(horizontalSpeed > 0.18f ? "run" : "idle1");
+            int sequence = model.sequenceIndex(player.ducked ? (horizontalSpeed > 0.18f ? "crouch_walk" : "crouch_idle") : (horizontalSpeed > 4.0f ? "run" : horizontalSpeed > 0.18f ? "walk" : "idle1"));
+            const bool crouchFallback = player.ducked && sequence < 0;
+            if (sequence < 0) sequence = model.sequenceIndex(horizontalSpeed > 0.18f ? "run" : "idle1");
             if (sequence < 0) sequence = 0;
             glPushMatrix();
             
             
-            glTranslatef(pos.x, pos.y + (36.0f / 32.0f), pos.z);
+            glTranslatef(pos.x, pos.y + (36.0f / 32.0f) * (crouchFallback ? 0.73f : 1.0f), pos.z);
+            if (crouchFallback) glScalef(1.0f, 0.73f, 1.0f);
             glRotatef(-player.yaw, 0.0f, 1.0f, 0.0f);
             drawMdl(model, textures, sequence, now, 1.0f / 32.0f);
-            glPushMatrix();
-            glTranslatef(0.08f, 0.39f, -0.12f);
-            glRotatef(-4.0f, 1.0f, 0.0f, 0.0f);
-            if (player.weapon == static_cast<std::uint8_t>(WeaponId::AK47) && ak47PlayerModel_.loaded())
-                drawMdl(ak47PlayerModel_, ak47PlayerTextures_, 0, now, 1.0f / 32.0f);
-            else if (player.weapon == static_cast<std::uint8_t>(WeaponId::Deagle) && deaglePlayerModel_.loaded())
-                drawMdl(deaglePlayerModel_, deaglePlayerTextures_, 0, now, 1.0f / 32.0f);
-            else if (player.weapon == static_cast<std::uint8_t>(WeaponId::Knife) && knifePlayerModel_.loaded())
-                drawMdl(knifePlayerModel_, knifePlayerTextures_, 0, now, 1.0f / 32.0f);
-            glPopMatrix();
             glPopMatrix();
         } else {
             const glm::vec3 teamColor = player.team == 1 ? glm::vec3(0.62f, 0.54f, 0.36f) : glm::vec3(0.34f, 0.47f, 0.57f);
