@@ -424,7 +424,23 @@ void DedicatedServer::tick(float dt) {
         MovementConfig movementConfig{};
         movementConfig.autoBunnyHop = (client.input.buttons & ButtonAutoBhop) != 0;
         movementConfig.legacyGroundStrafe = input.autoGroundStrafe;
+        const bool airborne = !client.movement.grounded;
+        const float impactSpeed = -client.movement.velocity.y + movementConfig.svGravity * dt;
         simulateMovement(client.movement, input, dt, map_, movementConfig);
+        if (airborne && client.movement.grounded && impactSpeed > 580.0f / MovementConfig::goldSrcUnitsPerWorldUnit) {
+            const int damage = (std::min)(100, static_cast<int>((impactSpeed * MovementConfig::goldSrcUnitsPerWorldUnit - 580.0f) * 100.0f / 444.0f));
+            if (damage > 0) {
+                client.health = (std::max)(0, client.health - damage);
+                sendNotification(client.peer, NotificationType::Warning, "Fall damage: " + std::to_string(damage));
+                if (client.health == 0) {
+                    client.alive = false;
+                    client.deaths++;
+                    client.respawnTime = 0.0;
+                    client.previousButtons = client.input.buttons;
+                    continue;
+                }
+            }
+        }
 
         if (now - client.lastShotTime > 0.90) client.recoilIndex = 0;
         const std::uint16_t pressed = static_cast<std::uint16_t>(client.input.buttons & ~client.previousButtons);
@@ -1009,7 +1025,19 @@ void DedicatedServer::tickBots(float dt, double now) {
         if (!target && !botTarget) { bot.movement.velocity=glm::vec3(0); continue; }
         const glm::vec3 targetPos = target ? target->movement.position : botTarget->movement.position;
         glm::vec3 delta=targetPos-bot.movement.position; bot.yaw=std::atan2(delta.x,-delta.z)*57.2957795f;
-        MovementInput mi{}; mi.forward = best>2.5f?1.0f:0.0f; mi.yaw=bot.yaw; simulateMovement(bot.movement,mi,dt,map_);
+        MovementInput mi{}; mi.forward = best>2.5f?1.0f:0.0f; mi.yaw=bot.yaw; const bool airborne = !bot.movement.grounded;
+        const float impactSpeed = -bot.movement.velocity.y + MovementConfig{}.svGravity * dt;
+        simulateMovement(bot.movement,mi,dt,map_);
+        if (airborne && bot.movement.grounded && impactSpeed > 580.0f / MovementConfig::goldSrcUnitsPerWorldUnit) {
+            const int damage = (std::min)(100, static_cast<int>((impactSpeed * MovementConfig::goldSrcUnitsPerWorldUnit - 580.0f) * 100.0f / 444.0f));
+            bot.health = (std::max)(0, bot.health - damage);
+            if (bot.health == 0) {
+                bot.alive = false;
+                bot.deaths++;
+                bot.respawnTime = 0.0;
+                continue;
+            }
+        }
         if (best<22.0f && now>=bot.nextFireTime) {
             glm::vec3 origin=bot.movement.position+glm::vec3(0,1.62f,0), aim=targetPos+glm::vec3(0,1.15f,0)-origin; float dist=glm::length(aim); if(dist>0.001f) aim/=dist;
             RaycastHit wall=map_.raycastWorldDetailed(origin,aim,dist); if(!wall.hit || wall.distance>=dist-0.15f) {
