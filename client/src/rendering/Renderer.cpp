@@ -32,6 +32,8 @@
 #include <cstdint>
 #include <cstring>
 #include <fstream>
+#include <sstream>
+#include <iostream>
 #include <functional>
 #include <vector>
 #include <glm/geometric.hpp>
@@ -63,6 +65,15 @@ struct BmpInfoHeader {
     std::uint32_t colorsImportant;
 };
 #pragma pack(pop)
+
+std::string loadShaderSource(const char* name, const char* fallback) {
+    std::ifstream input(assetPath(std::string("shaders/") + name));
+    if (!input) return fallback;
+    std::ostringstream stream;
+    stream << input.rdbuf();
+    const auto source = stream.str();
+    return source.empty() ? std::string(fallback) : source;
+}
 
 bool hdrActive = false;
 
@@ -98,7 +109,7 @@ public:
         destroy = proc<Action>("glDeleteProgram");
         if (!create || !source || !compile || !status || !deleteShader || !createProgram ||
             !attach || !link || !programStatus || !use || !destroy) return;
-        const char* vs = R"GLSL(#version 120
+        const std::string vsSource = loadShaderSource("world.vert", R"GLSL(#version 120
 varying vec3 position;
 varying vec3 normal;
 varying vec3 sun;
@@ -113,8 +124,9 @@ void main() {
     gl_BackColor = gl_Color;
     gl_Position = ftransform();
 }
-)GLSL";
-        const char* fs = R"GLSL(#version 120
+)GLSL");
+        const char* vs = vsSource.c_str();
+        const std::string fsSource = loadShaderSource("world.frag", R"GLSL(#version 120
 uniform sampler2D albedo;
 uniform int hdr;
 uniform int shadowsEnabled;
@@ -165,9 +177,9 @@ void main() {
     if(shadowsEnabled!=0){
         float dist=length(position);
         float bias=max(0.00035,0.0015*(1.0-nl));
-        if(dist<18.0) visibility=pcf(shadow0,light0,bias);
-        else if(dist<48.0) visibility=pcf(shadow1,light1,bias);
-        else if(dist<110.0) visibility=pcf(shadow2,light2,bias);
+        if(dist<18.0) visibility=mix(pcf(shadow0,light0,bias),pcf(shadow1,light1,bias),smoothstep(14.0,18.0,dist));
+        else if(dist<48.0) visibility=mix(pcf(shadow1,light1,bias),pcf(shadow2,light2,bias),smoothstep(40.0,48.0,dist));
+        else if(dist<110.0) visibility=mix(pcf(shadow2,light2,bias),1.0,smoothstep(95.0,110.0,dist));
     }
     vec3 color = base * vec3(0.56,0.59,0.64)
         + ((1.0-f)*base/3.14159+spec)*vec3(2.4,2.32,2.18)*nl*mix(0.22,1.0,visibility);
@@ -175,7 +187,8 @@ void main() {
     color = clamp((color*(2.51*color+0.03))/(color*(2.43*color+0.59)+0.14),0.0,1.0);
     gl_FragColor = vec4(pow(color,vec3(1.0/2.2)),1.0);
 }
-)GLSL";
+)GLSL");
+        const char* fs = fsSource.c_str();
         GLuint shaders[2] = {create(0x8B31), create(0x8B30)};
         const char* sources[2] = {vs, fs};
         bool valid = true;
@@ -184,6 +197,13 @@ void main() {
             compile(shaders[i]);
             GLint ok=0;
             status(shaders[i],0x8B81,&ok);
+            if (!ok) {
+                using Log = void (APIENTRY*)(GLuint, GLsizei, GLsizei*, char*);
+                auto log = proc<Log>("glGetShaderInfoLog");
+                char message[4096]{};
+                if (log) log(shaders[i], sizeof(message), nullptr, message);
+                std::cerr << "[renderer] World shader: " << message << '\n';
+            }
             valid = valid && ok;
         }
         if (valid) {
@@ -249,10 +269,11 @@ struct HdrTarget {
         use=WorldLighting::proc<WorldLighting::Action>("glUseProgram");
         destroy=WorldLighting::proc<WorldLighting::Action>("glDeleteProgram");
         if (!create||!source||!compile||!status||!del||!make||!attach||!link||!check||!use||!destroy) return false;
-        const char* vs=R"GLSL(#version 120
+        const std::string vsSource = loadShaderSource("resolve.vert", R"GLSL(#version 120
 void main(){ gl_Position=gl_Vertex; gl_TexCoord[0]=gl_MultiTexCoord0; }
-)GLSL";
-        const char* fs=R"GLSL(#version 120
+)GLSL");
+        const char* vs = vsSource.c_str();
+        const std::string fsSource = loadShaderSource("resolve.frag", R"GLSL(#version 120
 uniform sampler2D scene;
 uniform sampler2D sceneDepth;
 uniform vec2 pixel;
@@ -296,7 +317,8 @@ void main(){
     c=clamp((c*(2.51*c+0.03))/(c*(2.43*c+0.59)+0.14),0.0,1.0);
     gl_FragColor=vec4(pow(c,vec3(1.0/2.2)),1.0);
 }
-)GLSL";
+)GLSL");
+        const char* fs = fsSource.c_str();
         GLuint shaders[]={create(0x8B31),create(0x8B30)};
         const char* sources[]={vs,fs};
         bool valid=true;
