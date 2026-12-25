@@ -496,7 +496,7 @@ bool Map::loadBsp30(const std::string& path) {
 
                 const std::size_t pixelCount = static_cast<std::size_t>(mt.width) * static_cast<std::size_t>(mt.height);
                                 const std::size_t pixels = mtBase + static_cast<std::size_t>(mt.offsets[0]);
-                const std::size_t paletteCountPos = pixels + mipBytes;
+                const std::size_t paletteCountPos = mtBase + static_cast<std::size_t>(mt.offsets[3]) + pixelCount / 64u;
                 if (pixels + pixelCount > file.size() || paletteCountPos + 2u > file.size()) continue;
                 std::uint16_t paletteCount = 0;
                 std::memcpy(&paletteCount, file.data() + paletteCountPos, 2u);
