@@ -237,7 +237,7 @@ if(LEGACYSTRIKE_BUILD_CLIENT)
         OpenGL::GL
     )
     if(WIN32)
-        target_link_libraries(legacystrike_client PRIVATE winmm ws2_32)
+        target_link_libraries(legacystrike_client PRIVATE winmm ws2_32 windowscodecs ole32)
         set_target_properties(legacystrike_client PROPERTIES WIN32_EXECUTABLE ON)
     endif()
 endif()
