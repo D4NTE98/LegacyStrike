@@ -611,7 +611,7 @@ bool Map::loadBsp30(const std::string& path) {
                     sum += (r + g + b) / 3.0;
                 }
                 const float normalized = static_cast<float>(sum / static_cast<double>(sampleCount) / 255.0);
-                surface.light = std::clamp(0.34f + normalized * 0.82f, 0.34f, 1.12f);
+                surface.light = std::clamp(0.14f + std::pow(normalized, 0.85f) * 1.04f, 0.14f, 1.12f);
             }
         }
 

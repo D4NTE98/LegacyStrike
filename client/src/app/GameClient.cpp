@@ -594,7 +594,7 @@ void GameClient::render() {
         const float renderYaw = overview ? 0.0f : yaw_ + viewPunchYaw_;
         const float renderPitch = overview ? -89.0f : (std::clamp)(pitch_ + viewPunchPitch_, -89.0f, 89.0f);
         renderer_.begin3D(width, height, fov_, camera, renderYaw, renderPitch);
-        renderer_.drawWorld(map_);
+        renderer_.drawWorld(map_, flashlight_ && !overview && !thirdPerson_);
         renderer_.drawPlayers(renderSnapshot_, network_.localPlayerId(), thirdPerson_ && developerMode());
         renderer_.drawEffects(effects_);
         renderer_.finish3D();
@@ -606,7 +606,7 @@ void GameClient::render() {
             float spreadVisual = selectedWeapon_ == WeaponId::Knife ? 0.0f : spreadForState(selectedWeapon_, predictedMovement_.grounded, predictedMovement_.ducked, speed);
             spreadVisual += std::abs(viewPunchPitch_) * 0.20f;
             renderer_.drawCrosshair(width, height, selectedWeapon_, spreadVisual, crosshairSize_, crosshairColor_);
-            renderer_.drawFlashlightOverlay(width, height, flashlight_);
+
         }
 
         if (!overview) {
@@ -799,7 +799,7 @@ glm::vec3 GameClient::calculateCameraPosition() const {
     if (!thirdPerson_ || !developerMode()) return eye;
 
     const glm::vec3 forward = aimDirection(yaw_ + viewPunchYaw_, pitch_ + viewPunchPitch_);
-    const glm::vec3 target = predictedMovement_.position + glm::vec3(0.0f, 1.42f, 0.0f);
+    const glm::vec3 target = predictedMovement_.position + glm::vec3(0.0f, 1.42f - 0.44f * predictedMovement_.duckAmount, 0.0f);
     const glm::vec3 desired = target - forward * 3.35f + glm::vec3(0.0f, 0.32f, 0.0f);
     glm::vec3 delta = desired - target;
     const float distance = glm::length(delta);

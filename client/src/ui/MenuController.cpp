@@ -29,6 +29,10 @@
 #include <filesystem>
 #include <unordered_map>
 #include <GLFW/glfw3.h>
+#ifdef _WIN32
+#include <windows.h>
+#include <wincodec.h>
+#endif
 #define NANOSVG_IMPLEMENTATION
 #include <nanosvg.h>
 #define NANOSVGRAST_IMPLEMENTATION
@@ -70,6 +74,48 @@ RankArtwork rankArtwork(const std::string& relative) {
     }
     nsvgDelete(image);
     return cache.emplace(relative, result).first->second;
+}
+
+GLuint menuBackground() {
+    static GLuint texture = []() -> GLuint {
+#ifdef _WIN32
+        const auto path = std::filesystem::path(assetPath("ui/bg/menu.png"));
+        if (!std::filesystem::exists(path)) return 0;
+        const HRESULT initialized = CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
+        IWICImagingFactory* factory = nullptr;
+        IWICBitmapDecoder* decoder = nullptr;
+        IWICBitmapFrameDecode* frame = nullptr;
+        IWICFormatConverter* converter = nullptr;
+        GLuint result = 0;
+        if (SUCCEEDED(CoCreateInstance(CLSID_WICImagingFactory, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&factory))) &&
+            SUCCEEDED(factory->CreateDecoderFromFilename(path.c_str(), nullptr, GENERIC_READ, WICDecodeMetadataCacheOnLoad, &decoder)) &&
+            SUCCEEDED(decoder->GetFrame(0, &frame)) &&
+            SUCCEEDED(factory->CreateFormatConverter(&converter)) &&
+            SUCCEEDED(converter->Initialize(frame, GUID_WICPixelFormat32bppRGBA, WICBitmapDitherTypeNone, nullptr, 0, WICBitmapPaletteTypeCustom))) {
+            UINT w = 0, h = 0;
+            if (SUCCEEDED(converter->GetSize(&w, &h)) && w && h && w <= 8192 && h <= 8192) {
+                std::vector<unsigned char> pixels(static_cast<size_t>(w)*h*4);
+                if (SUCCEEDED(converter->CopyPixels(nullptr,w*4,static_cast<UINT>(pixels.size()),pixels.data()))) {
+                    glGenTextures(1,&result);
+                    glBindTexture(GL_TEXTURE_2D,result);
+                    glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MIN_FILTER,GL_LINEAR);
+                    glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MAG_FILTER,GL_LINEAR);
+                    glTexImage2D(GL_TEXTURE_2D,0,GL_RGBA,w,h,0,GL_RGBA,GL_UNSIGNED_BYTE,pixels.data());
+                    glBindTexture(GL_TEXTURE_2D,0);
+                }
+            }
+        }
+        if (converter) converter->Release();
+        if (frame) frame->Release();
+        if (decoder) decoder->Release();
+        if (factory) factory->Release();
+        if (SUCCEEDED(initialized)) CoUninitialize();
+        return result;
+#else
+        return 0;
+#endif
+    }();
+    return texture;
 }
 
 void drawRank(const std::string& path, float maxWidth, float maxHeight) {
@@ -124,12 +170,17 @@ MainMenuAction MenuController::renderMainMenu(const char* nickname, int activePa
     auto* draw = ImGui::GetWindowDrawList();
     draw->AddRectFilledMultiColor(ImVec2(0,0), size, IM_COL32(91,99,66,255),
         IM_COL32(62,70,47,255), IM_COL32(19,23,15,255), IM_COL32(35,42,26,255));
+    if (const auto bg = menuBackground()) {
+        draw->AddImage((ImTextureID)(intptr_t)bg, ImVec2(0,0), size);
+        draw->AddRectFilled(ImVec2(0,0),size,IM_COL32(0,0,0,55));
+    }
     const char* tabs[] = {"HOME","PLAY","INVENTORY","PROFILE","OPTIONS","EXIT"};
-    const float navWidth = (size.x - 5.0f * ImGui::GetStyle().ItemSpacing.x) / 6.0f;
+    const float navWidth = (size.x * .72f - 5.0f * ImGui::GetStyle().ItemSpacing.x) / 6.0f;
+    ImGui::SetCursorPosX(size.x * .14f);
     for (int i=0;i<6;++i) {
         if(i) ImGui::SameLine();
         ImGui::PushStyleColor(ImGuiCol_Button, i==mainTab_ ? ImVec4(.39f,.43f,.27f,1) : ImVec4(.20f,.23f,.16f,1));
-        if(ImGui::Button(tabs[i],ImVec2(navWidth,48))) {
+        if(ImGui::Button(tabs[i],ImVec2(navWidth,36))) {
             if(i==1) { mainTab_=1; action=MainMenuAction::Servers; }
             else if(i==4) { mainTab_=4; action=MainMenuAction::Settings; }
             else if(i==5) action=MainMenuAction::Quit;
@@ -137,20 +188,21 @@ MainMenuAction MenuController::renderMainMenu(const char* nickname, int activePa
         }
         ImGui::PopStyleColor();
     }
-    const float margin = (std::max)(16.0f,size.x*.09f);
+    const float margin = (std::max)(16.0f,size.x*.14f);
     const float width = size.x-2*margin;
-    ImGui::SetCursorPos(ImVec2(margin,75));
+    ImGui::SetCursorPos(ImVec2(margin,48));
     ImGui::SetWindowFontScale(1.3f);
     ImGui::TextUnformatted("LEGACYSTRIKE");
     ImGui::SetWindowFontScale(1.0f);
     if(activePage>=0) {
         ImGui::End(); ImGui::PopStyleColor(6); ImGui::PopStyleVar(); return action;
     }
-    ImGui::SetCursorPos(ImVec2(margin,120));
+    ImGui::SetCursorPos(ImVec2(margin,82));
     ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding,ImVec2(16,16));
-    const float height=(std::max)(160.0f,size.y-160);
-    const float sidebar=width*.30f;
-    ImGui::BeginChild("##profile_side",ImVec2(sidebar,height),true,ImGuiWindowFlags_AlwaysUseWindowPadding);
+    const float height=(std::max)(160.0f,size.y-110);
+    const float sidebar=width*.29f;
+    ImGui::BeginGroup();
+    ImGui::BeginChild("##profile_side",ImVec2(sidebar,235),true,ImGuiWindowFlags_AlwaysUseWindowPadding);
     ImGui::TextColored(ImVec4(.91f,.72f,.32f,1),"PLAYER PROFILE");
     ImGui::Separator();
     ImGui::SetWindowFontScale(1.2f);
@@ -167,11 +219,18 @@ MainMenuAction MenuController::renderMainMenu(const char* nickname, int activePa
     ImGui::TextColored(ImVec4(.87f,.73f,.39f,1),"Unranked");
     ImGui::Spacing();
     ImGui::Separator();
+    ImGui::EndChild();
+    ImGui::BeginChild("##social",ImVec2(sidebar,(std::max)(100.0f,height-243)),true,ImGuiWindowFlags_AlwaysUseWindowPadding);
+    ImGui::TextColored(ImVec4(.91f,.72f,.32f,1),"FRIENDS / COMMUNITY");
+    ImGui::Separator();
+    ImGui::TextDisabled("Friends service not connected");
+    ImGui::Spacing();
     ImGui::TextUnformatted("QUICK ACCESS");
     ImGui::TextDisabled("Your weapons and profile");
     if(ImGui::Button("Open inventory",ImVec2(-1,36))) mainTab_=2;
     if(ImGui::Button("View profile",ImVec2(-1,36))) mainTab_=3;
     ImGui::EndChild();
+    ImGui::EndGroup();
     ImGui::SameLine();
     ImGui::BeginChild("##dashboard_body",ImVec2(width-sidebar-ImGui::GetStyle().ItemSpacing.x,height),true,ImGuiWindowFlags_AlwaysUseWindowPadding);
     if(mainTab_==2) {

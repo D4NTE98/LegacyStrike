@@ -67,6 +67,9 @@ public:
         unsigned int timeout = 5;
         mysql_options(connection_, MYSQL_OPT_CONNECT_TIMEOUT, &timeout);
         mysql_options(connection_, MYSQL_SET_CHARSET_NAME, "utf8mb4");
+        const auto pluginDirectory = (directory / "plugins").string();
+        if (fs::exists(directory / "plugins"))
+            mysql_options(connection_, MYSQL_PLUGIN_DIR, pluginDirectory.c_str());
         if (!mysql_real_connect(connection_, config["host"].c_str(), config["user"].c_str(),
             config["password"].c_str(), config["database"].c_str(), port, nullptr, 0)) {
             std::cerr << "[MySQL] Connection failed (error " << mysql_errno(connection_) << ")." << std::endl;

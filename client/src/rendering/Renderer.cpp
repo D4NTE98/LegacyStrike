@@ -129,6 +129,7 @@ void main() {
         const std::string fsSource = loadShaderSource("world.frag", R"GLSL(#version 120
 uniform sampler2D albedo;
 uniform int hdr;
+uniform int flashlightEnabled;
 uniform int shadowsEnabled;
 uniform sampler2D shadow0;
 uniform sampler2D shadow1;
@@ -146,9 +147,9 @@ float pcf(sampler2D tex, mat4 matrix, float bias) {
     vec3 p=clip.xyz/clip.w*0.5+0.5;
     if(p.x<0.002||p.x>0.998||p.y<0.002||p.y>0.998||p.z<0.0||p.z>1.0) return 1.0;
     float sum=0.0;
-    for(int x=-1;x<=1;++x) for(int y=-1;y<=1;++y)
+    for(int x=-2;x<=2;++x) for(int y=-2;y<=2;++y)
         sum+=p.z-bias<=texture2D(tex,p.xy+vec2(float(x),float(y))*shadowTexel).r?1.0:0.0;
-    return sum/9.0;
+    return sum/25.0;
 }
 void main() {
     vec3 base = pow(max(texture2D(albedo, gl_TexCoord[0].xy).rgb * gl_Color.rgb, vec3(0.0)), vec3(2.2));
@@ -181,8 +182,15 @@ void main() {
         else if(dist<48.0) visibility=mix(pcf(shadow1,light1,bias),pcf(shadow2,light2,bias),smoothstep(40.0,48.0,dist));
         else if(dist<110.0) visibility=mix(pcf(shadow2,light2,bias),1.0,smoothstep(95.0,110.0,dist));
     }
-    vec3 color = base * vec3(0.56,0.59,0.64)
-        + ((1.0-f)*base/3.14159+spec)*vec3(2.4,2.32,2.18)*nl*mix(0.22,1.0,visibility);
+    vec3 color = base * vec3(0.43,0.47,0.53)
+        + ((1.0-f)*base/3.14159+spec)*vec3(3.0,2.78,2.45)*nl*mix(0.10,1.0,visibility)*smoothstep(0.12,0.72,max(gl_Color.r,max(gl_Color.g,gl_Color.b)));
+    if (flashlightEnabled != 0) {
+        float distanceToLight = length(position);
+        vec3 toLight = -position / max(distanceToLight, 0.001);
+        float cone = smoothstep(0.88, 0.975, toLight.z);
+        float falloff = 1.0 / (1.0 + 0.065 * distanceToLight * distanceToLight);
+        color += base * vec3(2.4, 2.35, 2.15) * cone * falloff * max(dot(N,toLight),0.0);
+    }
     if (hdr != 0) { gl_FragColor = vec4(color,1.0); return; }
     color = clamp((color*(2.51*color+0.03))/(color*(2.43*color+0.59)+0.14),0.0,1.0);
     gl_FragColor = vec4(pow(color,vec3(1.0/2.2)),1.0);
@@ -476,7 +484,7 @@ struct WorldGeometry {
 WorldGeometry worldGeometry;
 
 struct CascadedShadows {
-    static constexpr int resolution=2048;
+    static constexpr int resolution=3072;
     GLuint fbo=0, textures[3]{};
     glm::mat4 matrices[3]{};
     HdrTarget::Bind bind=nullptr;
@@ -799,32 +807,32 @@ void Renderer::drawSkybox(const Map& map) const {
         glVertex3f(x, y, z);
     };
 
-    const float horizonR = 0.40f, horizonG = 0.50f, horizonB = 0.60f;
-    const float topR = 0.20f, topG = 0.30f, topB = 0.42f;
-    const float lowR = 0.60f, lowG = 0.54f, lowB = 0.43f;
+    const float horizonR = 0.76f, horizonG = 0.79f, horizonB = 0.80f;
+    const float topR = 0.25f, topG = 0.48f, topB = 0.75f;
+    const float lowR = 0.76f, lowG = 0.69f, lowB = 0.56f;
 
     
     
     
     glBegin(GL_QUADS);
     
-    vertex(c.x-r, c.y-r, c.z-r, lowR, lowG, lowB); vertex(c.x+r, c.y-r, c.z-r, lowR, lowG, lowB);
+    vertex(c.x-r, c.y-r, c.z-r, horizonR, horizonG, horizonB); vertex(c.x+r, c.y-r, c.z-r, horizonR, horizonG, horizonB);
     vertex(c.x+r, c.y+r, c.z-r, topR, topG, topB); vertex(c.x-r, c.y+r, c.z-r, topR, topG, topB);
     
-    vertex(c.x+r, c.y-r, c.z+r, lowR, lowG, lowB); vertex(c.x-r, c.y-r, c.z+r, lowR, lowG, lowB);
+    vertex(c.x+r, c.y-r, c.z+r, horizonR, horizonG, horizonB); vertex(c.x-r, c.y-r, c.z+r, horizonR, horizonG, horizonB);
     vertex(c.x-r, c.y+r, c.z+r, topR, topG, topB); vertex(c.x+r, c.y+r, c.z+r, topR, topG, topB);
     
-    vertex(c.x-r, c.y-r, c.z+r, lowR, lowG, lowB); vertex(c.x-r, c.y-r, c.z-r, lowR, lowG, lowB);
+    vertex(c.x-r, c.y-r, c.z+r, horizonR, horizonG, horizonB); vertex(c.x-r, c.y-r, c.z-r, horizonR, horizonG, horizonB);
     vertex(c.x-r, c.y+r, c.z-r, topR, topG, topB); vertex(c.x-r, c.y+r, c.z+r, topR, topG, topB);
     
-    vertex(c.x+r, c.y-r, c.z-r, lowR, lowG, lowB); vertex(c.x+r, c.y-r, c.z+r, lowR, lowG, lowB);
+    vertex(c.x+r, c.y-r, c.z-r, horizonR, horizonG, horizonB); vertex(c.x+r, c.y-r, c.z+r, horizonR, horizonG, horizonB);
     vertex(c.x+r, c.y+r, c.z+r, topR, topG, topB); vertex(c.x+r, c.y+r, c.z-r, topR, topG, topB);
     
     vertex(c.x-r, c.y+r, c.z-r, topR, topG, topB); vertex(c.x+r, c.y+r, c.z-r, topR, topG, topB);
-    vertex(c.x+r, c.y+r, c.z+r, horizonR, horizonG, horizonB); vertex(c.x-r, c.y+r, c.z+r, horizonR, horizonG, horizonB);
+    vertex(c.x+r, c.y+r, c.z+r, topR, topG, topB); vertex(c.x-r, c.y+r, c.z+r, topR, topG, topB);
     
-    vertex(c.x-r, c.y-r, c.z+r, lowR, lowG, lowB); vertex(c.x+r, c.y-r, c.z+r, lowR, lowG, lowB);
-    vertex(c.x+r, c.y-r, c.z-r, lowR, lowG, lowB); vertex(c.x-r, c.y-r, c.z-r, lowR, lowG, lowB);
+    vertex(c.x-r, c.y-r, c.z+r, horizonR, horizonG, horizonB); vertex(c.x+r, c.y-r, c.z+r, horizonR, horizonG, horizonB);
+    vertex(c.x+r, c.y-r, c.z-r, horizonR, horizonG, horizonB); vertex(c.x-r, c.y-r, c.z-r, horizonR, horizonG, horizonB);
     glEnd();
 
     
@@ -861,7 +869,7 @@ void Renderer::ensureWorldDisplayList(const Map& map) {
             && mapTextureIds_[static_cast<std::size_t>(surface.textureIndex)] != 0u;
         const GLuint texture = textured ? mapTextureIds_[static_cast<std::size_t>(surface.textureIndex)] : 0u;
         const float sun = 0.76f + 0.24f * (std::max)(0.0f, glm::dot(surface.normal, sunDirection));
-        const float light = (std::clamp)(surface.light * (worldLighting.program ? 1.0f : sun), 0.20f, 1.12f);
+        const float light = (std::clamp)(surface.light * (worldLighting.program ? 1.0f : sun), 0.12f, 1.12f);
         const glm::vec3 color = (textured ? glm::vec3(1.02f, 0.99f, 0.93f) : fallbackColor(surface.textureName)) * light;
         auto& vertices = groups[texture];
         for (std::size_t i = 1; i + 1 < surface.vertices.size(); ++i) {
@@ -897,7 +905,7 @@ void Renderer::ensureWorldDisplayList(const Map& map) {
     glEndList();
 }
 
-void Renderer::drawWorld(const Map& map) {
+void Renderer::drawWorld(const Map& map, bool flashlight) {
     drawSkybox(map);
 
     if (!map.surfaces().empty()) {
@@ -912,7 +920,10 @@ void Renderer::drawWorld(const Map& map) {
                 using Uniform = void (APIENTRY*)(GLint,GLint);
                 auto location=WorldLighting::proc<Location>("glGetUniformLocation");
                 auto uniform=WorldLighting::proc<Uniform>("glUniform1i");
-                if(location&&uniform) uniform(location(worldLighting.program,"hdr"),hdrActive?1:0);
+                if(location&&uniform) {
+                    uniform(location(worldLighting.program,"hdr"),hdrActive?1:0);
+                    uniform(location(worldLighting.program,"flashlightEnabled"),flashlight?1:0);
+                }
             }
             if (worldGeometry.buffer) worldGeometry.draw();
             else glCallList(static_cast<GLuint>(worldDisplayList_));
@@ -958,24 +969,17 @@ void Renderer::drawPlayers(const ServerSnapshotPacket& snapshot, std::uint32_t l
         const auto& textures = player.team == 1 ? arcticTextures_ : gsg9Textures_;
 
         if (model.loaded()) {
-            int sequence = model.sequenceIndex(horizontalSpeed > 0.18f ? "run" : "idle1");
+            int sequence = model.sequenceIndex(player.ducked ? (horizontalSpeed > 0.18f ? "crouch_walk" : "crouch_idle") : (horizontalSpeed > 4.0f ? "run" : horizontalSpeed > 0.18f ? "walk" : "idle1"));
+            const bool crouchFallback = player.ducked && sequence < 0;
+            if (sequence < 0) sequence = model.sequenceIndex(horizontalSpeed > 0.18f ? "run" : "idle1");
             if (sequence < 0) sequence = 0;
             glPushMatrix();
             
             
-            glTranslatef(pos.x, pos.y + (36.0f / 32.0f), pos.z);
+            glTranslatef(pos.x, pos.y + (36.0f / 32.0f) * (crouchFallback ? 0.73f : 1.0f), pos.z);
+            if (crouchFallback) glScalef(1.0f, 0.73f, 1.0f);
             glRotatef(-player.yaw, 0.0f, 1.0f, 0.0f);
             drawMdl(model, textures, sequence, now, 1.0f / 32.0f);
-            glPushMatrix();
-            glTranslatef(0.08f, 0.39f, -0.12f);
-            glRotatef(-4.0f, 1.0f, 0.0f, 0.0f);
-            if (player.weapon == static_cast<std::uint8_t>(WeaponId::AK47) && ak47PlayerModel_.loaded())
-                drawMdl(ak47PlayerModel_, ak47PlayerTextures_, 0, now, 1.0f / 32.0f);
-            else if (player.weapon == static_cast<std::uint8_t>(WeaponId::Deagle) && deaglePlayerModel_.loaded())
-                drawMdl(deaglePlayerModel_, deaglePlayerTextures_, 0, now, 1.0f / 32.0f);
-            else if (player.weapon == static_cast<std::uint8_t>(WeaponId::Knife) && knifePlayerModel_.loaded())
-                drawMdl(knifePlayerModel_, knifePlayerTextures_, 0, now, 1.0f / 32.0f);
-            glPopMatrix();
             glPopMatrix();
         } else {
             const glm::vec3 teamColor = player.team == 1 ? glm::vec3(0.62f, 0.54f, 0.36f) : glm::vec3(0.34f, 0.47f, 0.57f);
