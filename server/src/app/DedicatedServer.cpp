@@ -41,8 +41,8 @@ constexpr double kAk47ReloadTime = 2.43243;
 constexpr double kAk47DeployTime = 1.0;
 constexpr double kKnifeSlashInterval = 0.4; 
 constexpr double kKnifeStabInterval = 1.0; 
-constexpr double kRespawnDelay = 2.0;
-constexpr double kSpawnProtection = 3.0;
+constexpr double kRespawnDelay = 4.0;
+constexpr double kSpawnProtection = 5.0;
 constexpr int kDeagleBodyDamage = 54;
 constexpr int kDeagleHeadDamage = 160;
 constexpr int kAk47BodyDamage = 36;
@@ -855,7 +855,7 @@ glm::vec3 DedicatedServer::randomSpawn() {
     const auto& spawns = map_.spawns();
     if (spawns.empty()) return map_.spawnFor(0,0);
     std::uniform_int_distribution<std::size_t> pick(0,spawns.size()-1);
-    std::uniform_real_distribution<float> offset(-12.0f,12.0f);
+    std::uniform_real_distribution<float> offset(-24.0f,24.0f);
     glm::vec3 fallback = spawns[pick(rng)].position;
     float bestScore = -1.0f;
     auto evaluate = [&](const glm::vec3& candidate) {
@@ -871,11 +871,11 @@ glm::vec3 DedicatedServer::randomSpawn() {
         };
         for (const auto& c:clients_) if(c.active&&c.alive) check(c.movement.position);
         for (const auto& b:bots_) if(b.active&&b.alive) check(b.movement.position);
-        const float score = (std::min)(nearest,40.0f) / (1.0f+exposed*0.75f);
+        const float score = (std::min)(nearest,60.0f) / (1.0f+exposed*2.0f);
         if (score > bestScore) { bestScore=score; fallback=candidate; }
     };
     for (const auto& spawn:spawns) evaluate(spawn.position);
-    for (int i=0;i<64;++i) {
+    for (int i=0;i<128;++i) {
         const auto base = spawns[pick(rng)].position;
         const auto candidate = base + glm::vec3(offset(rng),0,offset(rng));
         if (glm::length(map_.tracePlayerMove(base,candidate)-candidate)>0.1f) continue;
@@ -1063,7 +1063,7 @@ void DedicatedServer::respawnBot(BotSlot& bot) {
 
 void DedicatedServer::damageBot(ClientSlot& shooter, BotSlot& target, int damage, bool headshot, const glm::vec3& hitPosition, const glm::vec3& hitNormal) {
     target.health -= damage; broadcastEvent(GameEventType::BloodImpact, shooter.weapon, shooter.id, target.id, hitPosition, hitNormal, headshot?EventFlagHeadshot:EventFlagNone);
-    if (target.health>0) return; target.health=0; target.alive=false; target.deaths++; target.respawnTime=nowSeconds()+kRespawnDelay; shooter.frags++; const int reward=headshot?kHeadshotReward:kKillReward; shooter.money=(std::min)(kMaxMoney,shooter.money+reward); sendNotification(shooter.peer,NotificationType::Economy,"+$"+std::to_string(reward)+(headshot?" headshot kill.":" enemy kill."));
+    if (target.health>0) return; target.health=0; target.alive=false; target.deaths++; target.respawnTime=nowSeconds()+7.0+(target.id%5)*0.6; shooter.frags++; const int reward=headshot?kHeadshotReward:kKillReward; shooter.money=(std::min)(kMaxMoney,shooter.money+reward); sendNotification(shooter.peer,NotificationType::Economy,"+$"+std::to_string(reward)+(headshot?" headshot kill.":" enemy kill."));
     broadcastEvent(GameEventType::PlayerKilled, shooter.weapon, shooter.id, target.id, hitPosition, hitNormal, headshot?EventFlagHeadshot:EventFlagNone, true);
     std::cout << "[kill] " << shooter.name << " > " << target.name << " [" << weaponLogName(shooter.weapon) << "]\n";
 }
@@ -1074,9 +1074,16 @@ void DedicatedServer::tickBots(float dt, double now) {
         if (!bot.alive && deathmatch_) { if (matchPhase_ == MatchPhase::Running && now >= bot.respawnTime) respawnBot(bot); continue; }
         if (!bot.alive) continue;
         if (!botsAiEnabled_ || matchPhase_!=MatchPhase::Running) { bot.movement.velocity=glm::vec3(0); continue; }
+        auto canSee = [&](const glm::vec3& pos) {
+            const auto delta = pos-bot.movement.position;
+            const float distance = glm::length(delta);
+            if (distance < 0.01f || distance > 25.0f) return false;
+            const auto hit = map_.raycastWorldDetailed(bot.movement.position+glm::vec3(0,1.3f,0),delta/distance,distance);
+            return !hit.hit || hit.distance >= distance-0.15f;
+        };
         ClientSlot* target=nullptr; BotSlot* botTarget=nullptr; float best=1e9f;
-        for (auto& c:clients_) if(c.active&&c.welcomed&&c.alive&&c.spawnProtectedUntil<=now&&(deathmatch_||c.team!=bot.team)) { float d=glm::length(c.movement.position-bot.movement.position); if(d<best){best=d;target=&c;botTarget=nullptr;} }
-        for (auto& other:bots_) if(other.active&&other.alive&&other.spawnProtectedUntil<=now&&other.id!=bot.id&&(deathmatch_||other.team!=bot.team)) { float d=glm::length(other.movement.position-bot.movement.position); if(d<best){best=d;target=nullptr;botTarget=&other;} }
+        for (auto& c:clients_) if(c.active&&c.welcomed&&c.alive&&c.spawnProtectedUntil<=now&&(deathmatch_||c.team!=bot.team)) { float d=glm::length(c.movement.position-bot.movement.position); if(d<best && canSee(c.movement.position)){best=d;target=&c;botTarget=nullptr;} }
+        for (auto& other:bots_) if(other.active&&other.alive&&other.spawnProtectedUntil<=now&&other.id!=bot.id&&(deathmatch_||other.team!=bot.team)) { float d=glm::length(other.movement.position-bot.movement.position); if(d<best && canSee(other.movement.position)){best=d;target=nullptr;botTarget=&other;} }
         const bool hasTarget = target || botTarget;
         const glm::vec3 targetPos = target ? target->movement.position : botTarget ? botTarget->movement.position : bot.movement.position;
         glm::vec3 delta=targetPos-bot.movement.position;
@@ -1099,7 +1106,7 @@ void DedicatedServer::tickBots(float dt, double now) {
             }
             bot.yaw=bot.roamYaw;
         }
-        MovementInput mi{}; mi.forward = !visible || best>5.0f?1.0f:0.0f; mi.yaw=bot.yaw; const bool airborne = !bot.movement.grounded;
+        MovementInput mi{}; mi.forward = !visible || best>8.0f?0.8f:best<3.0f?-0.6f:0.0f; mi.yaw=bot.yaw; const bool airborne = !bot.movement.grounded;
         const float impactSpeed = -bot.movement.velocity.y + MovementConfig{}.svGravity * dt;
         simulateMovement(bot.movement,mi,dt,map_);
         if (airborne && bot.movement.grounded && impactSpeed > 580.0f / MovementConfig::goldSrcUnitsPerWorldUnit) {
@@ -1108,7 +1115,7 @@ void DedicatedServer::tickBots(float dt, double now) {
             if (bot.health == 0) {
                 bot.alive = false;
                 bot.deaths++;
-                bot.respawnTime = now + kRespawnDelay;
+                bot.respawnTime = now + 7.0 + (bot.id % 5) * 0.6;
                 continue;
             }
         }
@@ -1123,10 +1130,10 @@ void DedicatedServer::tickBots(float dt, double now) {
                      bot.nextFireTime = now + kAk47ReloadTime;
                      continue;
                  }
-                 bot.nextFireTime=now+0.24; --bot.ammo; broadcastEvent(GameEventType::WeaponFire,WeaponId::AK47,bot.id,0,origin,aim);
-                if (std::uniform_real_distribution<float>(0.0f,1.0f)(rng)>0.65f) continue;
+                 bot.nextFireTime=now+std::uniform_real_distribution<double>(0.40,0.85)(rng); --bot.ammo; broadcastEvent(GameEventType::WeaponFire,WeaponId::AK47,bot.id,0,origin,aim);
+                if (std::uniform_real_distribution<float>(0.0f,1.0f)(rng)>0.38f) continue;
                 if (target) { target->health-=18; broadcastEvent(GameEventType::BloodImpact,WeaponId::AK47,bot.id,target->id,target->movement.position+glm::vec3(0,1.1f,0),-aim); if(target->health<=0){ target->health=0; target->alive=false; target->deaths++; target->respawnTime=now+kRespawnDelay; bot.frags++; broadcastEvent(GameEventType::PlayerKilled,WeaponId::AK47,bot.id,target->id,target->movement.position,-aim,EventFlagNone,true); std::cout<<"[kill] "<<bot.name<<" > "<<target->name<<" [ak47]\n"; } }
-                else if (botTarget) { botTarget->health-=18; broadcastEvent(GameEventType::BloodImpact,WeaponId::AK47,bot.id,botTarget->id,botTarget->movement.position+glm::vec3(0,1.1f,0),-aim); if(botTarget->health<=0){ botTarget->health=0; botTarget->alive=false; botTarget->deaths++; botTarget->respawnTime=now+kRespawnDelay; bot.frags++; broadcastEvent(GameEventType::PlayerKilled,WeaponId::AK47,bot.id,botTarget->id,botTarget->movement.position,-aim,EventFlagNone,true); std::cout<<"[kill] "<<bot.name<<" > "<<botTarget->name<<" [ak47]\n"; } }
+                else if (botTarget) { botTarget->health-=18; broadcastEvent(GameEventType::BloodImpact,WeaponId::AK47,bot.id,botTarget->id,botTarget->movement.position+glm::vec3(0,1.1f,0),-aim); if(botTarget->health<=0){ botTarget->health=0; botTarget->alive=false; botTarget->deaths++; botTarget->respawnTime=now+7.0+(botTarget->id%5)*0.6; bot.frags++; broadcastEvent(GameEventType::PlayerKilled,WeaponId::AK47,bot.id,botTarget->id,botTarget->movement.position,-aim,EventFlagNone,true); std::cout<<"[kill] "<<bot.name<<" > "<<botTarget->name<<" [ak47]\n"; } }
             }
         }
     }
