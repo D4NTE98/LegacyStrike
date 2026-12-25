@@ -683,7 +683,7 @@ void GameClient::render() {
 
     switch (screen_) {
         case Screen::MainMenu: {
-            switch (menu_.renderMainMenu()) {
+            switch (menu_.renderMainMenu(nickname_.data())) {
                 case MainMenuAction::Servers: serverBrowser_.refresh(); screen_ = Screen::Servers; break;
                 case MainMenuAction::Settings: openSettings(false); break;
                 case MainMenuAction::Quit: running_ = false; break;
