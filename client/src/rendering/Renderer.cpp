@@ -181,8 +181,8 @@ void main() {
         else if(dist<48.0) visibility=mix(pcf(shadow1,light1,bias),pcf(shadow2,light2,bias),smoothstep(40.0,48.0,dist));
         else if(dist<110.0) visibility=mix(pcf(shadow2,light2,bias),1.0,smoothstep(95.0,110.0,dist));
     }
-    vec3 color = base * vec3(0.56,0.59,0.64)
-        + ((1.0-f)*base/3.14159+spec)*vec3(2.4,2.32,2.18)*nl*mix(0.22,1.0,visibility);
+    vec3 color = base * vec3(0.43,0.47,0.53)
+        + ((1.0-f)*base/3.14159+spec)*vec3(3.0,2.78,2.45)*nl*mix(0.10,1.0,visibility)*smoothstep(0.12,0.72,max(gl_Color.r,max(gl_Color.g,gl_Color.b)));
     if (hdr != 0) { gl_FragColor = vec4(color,1.0); return; }
     color = clamp((color*(2.51*color+0.03))/(color*(2.43*color+0.59)+0.14),0.0,1.0);
     gl_FragColor = vec4(pow(color,vec3(1.0/2.2)),1.0);
@@ -799,32 +799,32 @@ void Renderer::drawSkybox(const Map& map) const {
         glVertex3f(x, y, z);
     };
 
-    const float horizonR = 0.40f, horizonG = 0.50f, horizonB = 0.60f;
-    const float topR = 0.20f, topG = 0.30f, topB = 0.42f;
-    const float lowR = 0.60f, lowG = 0.54f, lowB = 0.43f;
+    const float horizonR = 0.76f, horizonG = 0.79f, horizonB = 0.80f;
+    const float topR = 0.25f, topG = 0.48f, topB = 0.75f;
+    const float lowR = 0.76f, lowG = 0.69f, lowB = 0.56f;
 
     
     
     
     glBegin(GL_QUADS);
     
-    vertex(c.x-r, c.y-r, c.z-r, lowR, lowG, lowB); vertex(c.x+r, c.y-r, c.z-r, lowR, lowG, lowB);
+    vertex(c.x-r, c.y-r, c.z-r, horizonR, horizonG, horizonB); vertex(c.x+r, c.y-r, c.z-r, horizonR, horizonG, horizonB);
     vertex(c.x+r, c.y+r, c.z-r, topR, topG, topB); vertex(c.x-r, c.y+r, c.z-r, topR, topG, topB);
     
-    vertex(c.x+r, c.y-r, c.z+r, lowR, lowG, lowB); vertex(c.x-r, c.y-r, c.z+r, lowR, lowG, lowB);
+    vertex(c.x+r, c.y-r, c.z+r, horizonR, horizonG, horizonB); vertex(c.x-r, c.y-r, c.z+r, horizonR, horizonG, horizonB);
     vertex(c.x-r, c.y+r, c.z+r, topR, topG, topB); vertex(c.x+r, c.y+r, c.z+r, topR, topG, topB);
     
-    vertex(c.x-r, c.y-r, c.z+r, lowR, lowG, lowB); vertex(c.x-r, c.y-r, c.z-r, lowR, lowG, lowB);
+    vertex(c.x-r, c.y-r, c.z+r, horizonR, horizonG, horizonB); vertex(c.x-r, c.y-r, c.z-r, horizonR, horizonG, horizonB);
     vertex(c.x-r, c.y+r, c.z-r, topR, topG, topB); vertex(c.x-r, c.y+r, c.z+r, topR, topG, topB);
     
-    vertex(c.x+r, c.y-r, c.z-r, lowR, lowG, lowB); vertex(c.x+r, c.y-r, c.z+r, lowR, lowG, lowB);
+    vertex(c.x+r, c.y-r, c.z-r, horizonR, horizonG, horizonB); vertex(c.x+r, c.y-r, c.z+r, horizonR, horizonG, horizonB);
     vertex(c.x+r, c.y+r, c.z+r, topR, topG, topB); vertex(c.x+r, c.y+r, c.z-r, topR, topG, topB);
     
     vertex(c.x-r, c.y+r, c.z-r, topR, topG, topB); vertex(c.x+r, c.y+r, c.z-r, topR, topG, topB);
-    vertex(c.x+r, c.y+r, c.z+r, horizonR, horizonG, horizonB); vertex(c.x-r, c.y+r, c.z+r, horizonR, horizonG, horizonB);
+    vertex(c.x+r, c.y+r, c.z+r, topR, topG, topB); vertex(c.x-r, c.y+r, c.z+r, topR, topG, topB);
     
-    vertex(c.x-r, c.y-r, c.z+r, lowR, lowG, lowB); vertex(c.x+r, c.y-r, c.z+r, lowR, lowG, lowB);
-    vertex(c.x+r, c.y-r, c.z-r, lowR, lowG, lowB); vertex(c.x-r, c.y-r, c.z-r, lowR, lowG, lowB);
+    vertex(c.x-r, c.y-r, c.z+r, horizonR, horizonG, horizonB); vertex(c.x+r, c.y-r, c.z+r, horizonR, horizonG, horizonB);
+    vertex(c.x+r, c.y-r, c.z-r, horizonR, horizonG, horizonB); vertex(c.x-r, c.y-r, c.z-r, horizonR, horizonG, horizonB);
     glEnd();
 
     
@@ -861,7 +861,7 @@ void Renderer::ensureWorldDisplayList(const Map& map) {
             && mapTextureIds_[static_cast<std::size_t>(surface.textureIndex)] != 0u;
         const GLuint texture = textured ? mapTextureIds_[static_cast<std::size_t>(surface.textureIndex)] : 0u;
         const float sun = 0.76f + 0.24f * (std::max)(0.0f, glm::dot(surface.normal, sunDirection));
-        const float light = (std::clamp)(surface.light * (worldLighting.program ? 1.0f : sun), 0.20f, 1.12f);
+        const float light = (std::clamp)(surface.light * (worldLighting.program ? 1.0f : sun), 0.12f, 1.12f);
         const glm::vec3 color = (textured ? glm::vec3(1.02f, 0.99f, 0.93f) : fallbackColor(surface.textureName)) * light;
         auto& vertices = groups[texture];
         for (std::size_t i = 1; i + 1 < surface.vertices.size(); ++i) {
