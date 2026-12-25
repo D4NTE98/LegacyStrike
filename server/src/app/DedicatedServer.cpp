@@ -601,6 +601,9 @@ void DedicatedServer::processWeapon(ClientSlot& shooter, double now, std::uint16
         } else if (shooter.weapon == WeaponId::AK47) {
             shooter.ammo = shooter.akAmmo;
             shooter.reserveAmmo = shooter.akReserve;
+        } else {
+            shooter.ammo = 0;
+            shooter.reserveAmmo = 0;
         }
 
         shooter.reloadFinish = 0.0;
@@ -883,6 +886,7 @@ void DedicatedServer::broadcastSnapshot() {
         out.ping = client.peer ? static_cast<std::uint16_t>((std::min)(client.peer->roundTripTime, 65535u)) : 0;
         out.team = static_cast<std::uint8_t>(client.team);
         out.alive = client.alive ? 1 : 0;
+        out.ownedWeapons = (client.hasKnife ? 1u : 0u) | (client.hasDeagle ? 2u : 0u) | (client.hasAk47 ? 4u : 0u);
         out.weapon = static_cast<std::uint8_t>(client.weapon);
         out.ducked = client.movement.ducked ? 1u : 0u;
     }
@@ -953,9 +957,9 @@ void DedicatedServer::handleConsoleCommand(ClientSlot& sender, const ClientConso
     }
     if (name == "ls_giveweapon") {
         if (!requireDev()) return; std::string w; ss >> w;
-        if (w == "ak47") { sender.weapon = WeaponId::AK47; sender.akAmmo = 30; sender.akReserve = 90; sender.ammo=30; sender.reserveAmmo=90; }
-        else if (w == "deagle") { sender.weapon = WeaponId::Deagle; sender.deagleAmmo=7; sender.deagleReserve=35; sender.ammo=7; sender.reserveAmmo=35; }
-        else if (w == "knife") { sender.weapon = WeaponId::Knife; sender.ammo=0; sender.reserveAmmo=0; }
+        if (w == "ak47") { sender.hasAk47 = true; sender.reloadFinish = 0.0; sender.weapon = WeaponId::AK47; sender.akAmmo = 30; sender.akReserve = 90; sender.ammo=30; sender.reserveAmmo=90; }
+        else if (w == "deagle") { sender.hasDeagle = true; sender.reloadFinish = 0.0; sender.weapon = WeaponId::Deagle; sender.deagleAmmo=7; sender.deagleReserve=35; sender.ammo=7; sender.reserveAmmo=35; }
+        else if (w == "knife") { sender.hasKnife = true; sender.reloadFinish = 0.0; sender.weapon = WeaponId::Knife; sender.ammo=0; sender.reserveAmmo=0; }
         else { sendConsoleOutput(sender.peer, "usage: ls_giveweapon <ak47|deagle|knife>"); return; }
         sender.input.weapon = static_cast<std::uint8_t>(sender.weapon); sendConsoleOutput(sender.peer, "Weapon granted."); return;
     }
