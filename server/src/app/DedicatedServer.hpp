@@ -74,6 +74,7 @@ private:
         double nextFireTime{0.0};
         double reloadFinish{0.0};
         double respawnTime{0.0};
+        double spawnProtectedUntil{0.0};
         double lastInputTime{0.0};
         double joinedTime{0.0};
         double buyUntilTime{0.0};
@@ -102,6 +103,7 @@ private:
         double nextRoamTime{};
         float roamYaw{};
         double respawnTime{};
+        double spawnProtectedUntil{0.0};
     };
 
     void serviceNetwork();
