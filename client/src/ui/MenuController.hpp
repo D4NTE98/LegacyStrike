@@ -41,7 +41,7 @@ struct MenuSettingsBinding {
     float* crosshairColor{nullptr};
 };
 
-enum class MainMenuAction { None, Servers, Settings, Quit };
+enum class MainMenuAction { None, Servers, Settings, Quit, Home };
 enum class ServerMenuAction { None, Connect, Refresh, Back };
 enum class SettingsMenuAction { None, Accept, Cancel, Apply };
 enum class PauseMenuAction { None, Resume, Settings, Disconnect };
@@ -49,7 +49,7 @@ enum class PauseMenuAction { None, Resume, Settings, Disconnect };
 class MenuController {
 public:
     void applyStyle();
-    MainMenuAction renderMainMenu(const char* nickname);
+    MainMenuAction renderMainMenu(const char* nickname, int activePage = -1);
     ServerMenuAction renderServers(char* nickname, std::size_t nicknameCapacity, char* serverAddress,
         std::size_t serverAddressCapacity, const std::vector<ServerBrowserEntry>& servers);
     SettingsMenuAction renderSettings(MenuSettingsBinding binding);
