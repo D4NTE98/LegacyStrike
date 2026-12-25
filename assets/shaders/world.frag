@@ -53,8 +53,8 @@ void main() {
         else if(dist<48.0) visibility=mix(pcf(shadow1,light1,bias),pcf(shadow2,light2,bias),smoothstep(40.0,48.0,dist));
         else if(dist<110.0) visibility=mix(pcf(shadow2,light2,bias),1.0,smoothstep(95.0,110.0,dist));
     }
-    vec3 color = base * vec3(0.56,0.59,0.64)
-        + ((1.0-f)*base/3.14159+spec)*vec3(2.4,2.32,2.18)*nl*mix(0.22,1.0,visibility);
+    vec3 color = base * vec3(0.43,0.47,0.53)
+        + ((1.0-f)*base/3.14159+spec)*vec3(3.0,2.78,2.45)*nl*mix(0.10,1.0,visibility)*smoothstep(0.12,0.72,max(gl_Color.r,max(gl_Color.g,gl_Color.b)));
     if (hdr != 0) { gl_FragColor = vec4(color,1.0); return; }
     color = clamp((color*(2.51*color+0.03))/(color*(2.43*color+0.59)+0.14),0.0,1.0);
     gl_FragColor = vec4(pow(color,vec3(1.0/2.2)),1.0);
