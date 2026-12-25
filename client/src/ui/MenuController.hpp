@@ -49,7 +49,7 @@ enum class PauseMenuAction { None, Resume, Settings, Disconnect };
 class MenuController {
 public:
     void applyStyle();
-    MainMenuAction renderMainMenu();
+    MainMenuAction renderMainMenu(const char* nickname);
     ServerMenuAction renderServers(char* nickname, std::size_t nicknameCapacity, char* serverAddress,
         std::size_t serverAddressCapacity, const std::vector<ServerBrowserEntry>& servers);
     SettingsMenuAction renderSettings(MenuSettingsBinding binding);
@@ -58,6 +58,8 @@ public:
 private:
     bool classicMenuItem(const char* label, float width = 280.0f);
     bool classicDialogButton(const char* label, const ImVec2& size = ImVec2(120.0f, 32.0f));
+    int mainTab_{0};
+    int inventorySelection_{0};
     int settingsTab_{0};
     int selectedServer_{0};
 };
