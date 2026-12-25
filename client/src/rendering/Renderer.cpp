@@ -218,8 +218,35 @@ void main(){ gl_Position=gl_Vertex; gl_TexCoord[0]=gl_MultiTexCoord0; }
 )GLSL";
         const char* fs=R"GLSL(#version 120
 uniform sampler2D scene;
+uniform sampler2D sceneDepth;
+uniform vec2 pixel;
+float linearDepth(vec2 uv) {
+    float z=texture2D(sceneDepth,uv).r*2.0-1.0;
+    return (2.0*0.05*320.0)/(320.0+0.05-z*(320.0-0.05));
+}
+vec3 bright(vec2 uv) {
+    vec3 c=max(texture2D(scene,uv).rgb,vec3(0.0));
+    float l=max(max(c.r,c.g),c.b);
+    return c*max(l-0.85,0.0)/max(l,0.001);
+}
 void main(){
-    vec3 c=max(texture2D(scene,gl_TexCoord[0].xy).rgb,vec3(0.0));
+    vec2 uv=gl_TexCoord[0].xy;
+    vec3 c=max(texture2D(scene,uv).rgb,vec3(0.0));
+    float d=linearDepth(uv);
+    float occlusion=0.0;
+    vec3 bloom=bright(uv)*0.20;
+    for(int i=0;i<8;++i){
+        float angle=float(i)*0.78539816;
+        vec2 dir=vec2(cos(angle),sin(angle));
+        vec2 offset=dir*pixel*clamp(18.0/max(d,0.5),2.0,12.0);
+        float neighbor=linearDepth(clamp(uv+offset,pixel,1.0-pixel));
+        float delta=d-neighbor;
+        occlusion+=smoothstep(0.025,0.18,delta)*(1.0-smoothstep(0.35,1.2,delta));
+        bloom+=bright(clamp(uv+dir*pixel*5.0,pixel,1.0-pixel))*0.065;
+        bloom+=bright(clamp(uv+dir*pixel*11.0,pixel,1.0-pixel))*0.035;
+    }
+    if(d<319.0) c*=1.0-0.32*occlusion/8.0;
+    c+=bloom*0.16;
     c=clamp((c*(2.51*c+0.03))/(c*(2.43*c+0.59)+0.14),0.0,1.0);
     gl_FragColor=vec4(pow(c,vec3(1.0/2.2)),1.0);
 }
@@ -255,11 +282,15 @@ void main(){
             glTexImage2D(GL_TEXTURE_2D,0,0x881A,w,h,0,GL_RGBA,GL_FLOAT,nullptr);
             glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MIN_FILTER,GL_LINEAR);
             glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MAG_FILTER,GL_LINEAR);
+            glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_WRAP_S,0x812F);
+            glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_WRAP_T,0x812F);
             attach(0x8D40,0x8CE0,GL_TEXTURE_2D,color,0);
             glGenTextures(1,&depth); glBindTexture(GL_TEXTURE_2D,depth);
             glTexImage2D(GL_TEXTURE_2D,0,0x81A6,w,h,0,GL_DEPTH_COMPONENT,GL_UNSIGNED_INT,nullptr);
             glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MIN_FILTER,GL_NEAREST);
             glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MAG_FILTER,GL_NEAREST);
+            glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_WRAP_S,0x812F);
+            glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_WRAP_T,0x812F);
             attach(0x8D40,0x8D00,GL_TEXTURE_2D,depth,0);
             glBindTexture(GL_TEXTURE_2D,0);
             if(check(0x8D40)!=0x8CD5){bind(0x8D40,0);clear();return false;}
@@ -279,13 +310,30 @@ void main(){
         glDepthMask(GL_FALSE);
         glEnable(GL_TEXTURE_2D); glBindTexture(GL_TEXTURE_2D,color);
         use(program);
+        using Active = void (APIENTRY*)(GLenum);
+        using Location = GLint (APIENTRY*)(GLuint,const char*);
+        using Uniform = void (APIENTRY*)(GLint,GLint);
+        using Uniform2 = void (APIENTRY*)(GLint,GLfloat,GLfloat);
+        auto active=WorldLighting::proc<Active>("glActiveTexture");
+        auto location=WorldLighting::proc<Location>("glGetUniformLocation");
+        auto uniform=WorldLighting::proc<Uniform>("glUniform1i");
+        auto uniform2=WorldLighting::proc<Uniform2>("glUniform2f");
+        if(active&&location&&uniform&&uniform2){
+            active(0x84C1); glBindTexture(GL_TEXTURE_2D,depth);
+            active(0x84C0); glBindTexture(GL_TEXTURE_2D,color);
+            uniform(location(program,"scene"),0);
+            uniform(location(program,"sceneDepth"),1);
+            uniform2(location(program,"pixel"),1.0f/width,1.0f/height);
+        }
         glBegin(GL_QUADS);
         glTexCoord2f(0,0);glVertex2f(-1,-1);
         glTexCoord2f(1,0);glVertex2f(1,-1);
         glTexCoord2f(1,1);glVertex2f(1,1);
         glTexCoord2f(0,1);glVertex2f(-1,1);
         glEnd();
-        use(0);glPopAttrib();
+        use(0);
+        if(active){active(0x84C1);glBindTexture(GL_TEXTURE_2D,0);active(0x84C0);}
+        glPopAttrib();
     }
 
     void shutdown(){clear();if(program&&destroy)destroy(program);program=0;hdrActive=false;}
