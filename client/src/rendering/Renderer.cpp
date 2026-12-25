@@ -102,6 +102,7 @@ void main() {
     sun = mat3(gl_ModelViewMatrix) * normalize(vec3(-0.42,0.64,-0.58));
     gl_TexCoord[0] = gl_MultiTexCoord0;
     gl_FrontColor = gl_Color;
+    gl_BackColor = gl_Color;
     gl_Position = ftransform();
 }
 )GLSL";
@@ -115,7 +116,7 @@ void main() {
     vec3 N = normalize(normal);
     vec3 L = normalize(sun);
     vec3 V = normalize(-position);
-    vec3 H = normalize(L+V);
+    vec3 H = (L+V) / max(length(L+V), 0.0001);
     float nl = max(dot(N,L),0.0);
     float nv = max(dot(N,V),0.001);
     float nh = max(dot(N,H),0.0);
@@ -171,6 +172,21 @@ void main() {
 };
 
 WorldLighting worldLighting;
+
+void configureWorldTexture() {
+    using GenerateMipmap = void (APIENTRY*)(GLenum);
+    const auto generate = reinterpret_cast<GenerateMipmap>(glfwGetProcAddress("glGenerateMipmap"));
+    if (!generate) return;
+    generate(GL_TEXTURE_2D);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR_MIPMAP_LINEAR);
+    const auto* extensions = reinterpret_cast<const char*>(glGetString(GL_EXTENSIONS));
+    if (extensions && std::strstr(extensions, "GL_EXT_texture_filter_anisotropic")) {
+        GLfloat maximum = 1.0f;
+        glGetFloatv(0x84FF, &maximum);
+        glTexParameterf(GL_TEXTURE_2D, 0x84FE, (std::min)(maximum, 8.0f));
+    }
+}
+
 
 
 } 
@@ -228,6 +244,7 @@ void Renderer::uploadMdlTextures(const GoldSrcMdl& model, std::vector<unsigned i
         glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
         glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, texture.width, texture.height, 0,
                      GL_RGBA, GL_UNSIGNED_BYTE, texture.rgba.data());
+        configureWorldTexture();
         ids[i] = id;
     }
     glBindTexture(GL_TEXTURE_2D, 0);
@@ -344,6 +361,7 @@ void Renderer::ensureMapTextures(const Map& map) {
         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_REPEAT);
         glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
         glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, texture.width, texture.height, 0, GL_RGBA, GL_UNSIGNED_BYTE, texture.rgba.data());
+        configureWorldTexture();
         mapTextureIds_[i] = id;
     }
     glBindTexture(GL_TEXTURE_2D, 0);
