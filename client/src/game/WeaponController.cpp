@@ -74,13 +74,13 @@ void WeaponController::switchWeapon(
         sound.play("sounds/ak47_boltpull.wav");
     }
 
-    nextPrimaryTime_ = now + actionDuration_;
+    nextPrimaryTime_ = now + (current == WeaponId::AK47 ? 1.0 : current == WeaponId::Knife ? 0.35 : 0.45);
     reloadClipInPlayed_ = true;
 
     
-    lastPrimary_ = true;
-    lastAlt_ = true;
-    lastReload_ = true;
+    lastPrimary_ = false;
+    lastAlt_ = false;
+    lastReload_ = false;
 }
 
 void WeaponController::update(double now, SoundSystem& sound) {
@@ -133,7 +133,7 @@ bool WeaponController::handleInput(
             sound.play("sounds/ak47_clipout.wav");
             reloadClipInTime_ = now + (std::max)(0.55, actionDuration_ - 0.08);
             reloadClipInPlayed_ = false;
-            nextPrimaryTime_ = now + actionDuration_;
+            nextPrimaryTime_ = now + 2.43243;
             return true;
         }
 
@@ -141,7 +141,7 @@ bool WeaponController::handleInput(
         
         
         if (primaryDown && ammo > 0 && now >= nextPrimaryTime_ &&
-            action_ != ViewModelAction::Reload && action_ != ViewModelAction::Deploy) {
+            (action_ != ViewModelAction::Reload || now >= nextPrimaryTime_)) {
             startAction(ViewModelAction::Fire, weapon, now, renderer, 0.80);
             nextPrimaryTime_ = now + 0.100;
             playAkShot(sound);
@@ -150,29 +150,33 @@ bool WeaponController::handleInput(
         return false;
     }
 
-    if (busy(now)) return false;
+    if (now < nextPrimaryTime_) return false;
 
     if (weapon == WeaponId::Deagle) {
         if (reloadPressed && ammo < 7 && reserveAmmo > 0) {
-            startAction(ViewModelAction::Reload, weapon, now, renderer, 2.20);
+            startAction(ViewModelAction::Reload, weapon, now, renderer, 2.16667);
+            nextPrimaryTime_ = now + 2.16667;
             return true;
         }
         if (primaryPressed && ammo > 0) {
             startAction(ViewModelAction::Fire, weapon, now, renderer, 0.18);
+            nextPrimaryTime_ = now + 0.42;
             sound.play("sounds/deagle-1.wav");
             return true;
         }
         return false;
     }
 
-    if (altPressed) {
+    if (altDown) {
         startAction(ViewModelAction::Stab, weapon, now, renderer, 0.85);
+        nextPrimaryTime_ = now + 1.0;
         sound.play("sounds/knife_slash1.wav");
         return true;
     }
-    if (primaryPressed) {
+    if (primaryDown) {
         slashAlternate_ = !slashAlternate_;
         startAction(ViewModelAction::Slash, weapon, now, renderer, 0.42);
+        nextPrimaryTime_ = now + 0.4;
         sound.play(slashAlternate_ ? "sounds/knife_slash1.wav" : "sounds/knife_slash2.wav");
         return true;
     }

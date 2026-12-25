@@ -250,6 +250,7 @@ struct PlayerSnapshot {
     std::uint16_t ping{};
     std::uint8_t team{};
     std::uint8_t alive{};
+    std::uint8_t ownedWeapons{0};
     std::uint8_t weapon{static_cast<std::uint8_t>(WeaponId::Deagle)};
     std::uint8_t ducked{};
 };

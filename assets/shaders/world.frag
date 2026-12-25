@@ -59,9 +59,11 @@ void main() {
     if (flashlightEnabled != 0) {
         float distanceToLight = length(position);
         vec3 toLight = -position / max(distanceToLight, 0.001);
-        float cone = smoothstep(0.88, 0.975, toLight.z);
-        float falloff = 1.0 / (1.0 + 0.065 * distanceToLight * distanceToLight);
-        color += base * vec3(2.4, 2.35, 2.15) * cone * falloff * max(dot(N,toLight),0.0);
+        float cone = smoothstep(0.84, 0.97, toLight.z);
+        float falloff = 1.0 / (1.0 + 0.035 * distanceToLight * distanceToLight);
+        vec3 flashlightAlbedo = pow(max(texture2D(albedo, uv).rgb, vec3(0.0)), vec3(2.2));
+        float incidence = abs(dot(normalize(normal), toLight));
+        color += flashlightAlbedo * vec3(4.0, 3.9, 3.6) * cone * falloff * (0.12 + 0.88 * incidence);
     }
     if (hdr != 0) { gl_FragColor = vec4(color,1.0); return; }
     color = clamp((color*(2.51*color+0.03))/(color*(2.43*color+0.59)+0.14),0.0,1.0);

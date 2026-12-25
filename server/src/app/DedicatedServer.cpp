@@ -38,8 +38,8 @@ constexpr double kDeagleReloadTime = 2.16667;
 constexpr double kAk47FireInterval = 0.100;
 constexpr double kAk47ReloadTime = 2.43243;
 constexpr double kAk47DeployTime = 1.0;
-constexpr double kKnifeSlashInterval = 1.18182; 
-constexpr double kKnifeStabInterval = 1.31429; 
+constexpr double kKnifeSlashInterval = 0.4; 
+constexpr double kKnifeStabInterval = 1.0; 
 constexpr double kRespawnDelay = 3.0;
 constexpr int kDeagleBodyDamage = 54;
 constexpr int kDeagleHeadDamage = 160;
@@ -335,12 +335,17 @@ void DedicatedServer::handlePacket(ENetPeer* peer, const std::uint8_t* data, std
             else return;
         }
 
+        if (itemType == BuyItemType::Weapon && ((weapon == WeaponId::AK47 && slot->hasAk47) || (weapon == WeaponId::Deagle && slot->hasDeagle))) {
+            sendNotification(peer, NotificationType::Warning, "Weapon already owned. Buy ammunition instead.");
+            return;
+        }
         if (slot->money < price) { sendNotification(peer, NotificationType::Warning, "Not enough money."); return; }
         slot->money -= price;
 
         if (itemType == BuyItemType::Weapon) {
             if (weapon == WeaponId::AK47) { slot->hasAk47 = true; slot->akAmmo = 30; slot->akReserve = 0; }
             if (weapon == WeaponId::Deagle) { slot->hasDeagle = true; slot->deagleAmmo = 7; slot->deagleReserve = 0; }
+            slot->reloadFinish = 0.0;
             slot->weapon = weapon;
             slot->input.weapon = static_cast<std::uint8_t>(weapon);
             slot->ammo = weapon == WeaponId::AK47 ? slot->akAmmo : slot->deagleAmmo;
@@ -596,12 +601,15 @@ void DedicatedServer::processWeapon(ClientSlot& shooter, double now, std::uint16
         } else if (shooter.weapon == WeaponId::AK47) {
             shooter.ammo = shooter.akAmmo;
             shooter.reserveAmmo = shooter.akReserve;
+        } else {
+            shooter.ammo = 0;
+            shooter.reserveAmmo = 0;
         }
 
         shooter.reloadFinish = 0.0;
         shooter.recoilIndex = 0;
         shooter.nextFireTime = (std::max)(shooter.nextFireTime,
-            now + (shooter.weapon == WeaponId::AK47 ? kAk47DeployTime : 1.0));
+            now + (shooter.weapon == WeaponId::AK47 ? kAk47DeployTime : shooter.weapon == WeaponId::Knife ? 0.35 : 0.45));
         return;
     }
 
@@ -676,8 +684,8 @@ void DedicatedServer::processWeapon(ClientSlot& shooter, double now, std::uint16
         return;
     }
 
-    const bool alt = (pressedButtons & ButtonAltFire) != 0;
-    const bool primary = (pressedButtons & ButtonFire) != 0;
+    const bool alt = (shooter.input.buttons & ButtonAltFire) != 0;
+    const bool primary = (shooter.input.buttons & ButtonFire) != 0;
     if (!alt && !primary) return;
     if (now < shooter.nextFireTime) return;
 
@@ -878,6 +886,7 @@ void DedicatedServer::broadcastSnapshot() {
         out.ping = client.peer ? static_cast<std::uint16_t>((std::min)(client.peer->roundTripTime, 65535u)) : 0;
         out.team = static_cast<std::uint8_t>(client.team);
         out.alive = client.alive ? 1 : 0;
+        out.ownedWeapons = (client.hasKnife ? 1u : 0u) | (client.hasDeagle ? 2u : 0u) | (client.hasAk47 ? 4u : 0u);
         out.weapon = static_cast<std::uint8_t>(client.weapon);
         out.ducked = client.movement.ducked ? 1u : 0u;
     }
@@ -948,9 +957,9 @@ void DedicatedServer::handleConsoleCommand(ClientSlot& sender, const ClientConso
     }
     if (name == "ls_giveweapon") {
         if (!requireDev()) return; std::string w; ss >> w;
-        if (w == "ak47") { sender.weapon = WeaponId::AK47; sender.akAmmo = 30; sender.akReserve = 90; sender.ammo=30; sender.reserveAmmo=90; }
-        else if (w == "deagle") { sender.weapon = WeaponId::Deagle; sender.deagleAmmo=7; sender.deagleReserve=35; sender.ammo=7; sender.reserveAmmo=35; }
-        else if (w == "knife") { sender.weapon = WeaponId::Knife; sender.ammo=0; sender.reserveAmmo=0; }
+        if (w == "ak47") { sender.hasAk47 = true; sender.reloadFinish = 0.0; sender.weapon = WeaponId::AK47; sender.akAmmo = 30; sender.akReserve = 90; sender.ammo=30; sender.reserveAmmo=90; }
+        else if (w == "deagle") { sender.hasDeagle = true; sender.reloadFinish = 0.0; sender.weapon = WeaponId::Deagle; sender.deagleAmmo=7; sender.deagleReserve=35; sender.ammo=7; sender.reserveAmmo=35; }
+        else if (w == "knife") { sender.hasKnife = true; sender.reloadFinish = 0.0; sender.weapon = WeaponId::Knife; sender.ammo=0; sender.reserveAmmo=0; }
         else { sendConsoleOutput(sender.peer, "usage: ls_giveweapon <ak47|deagle|knife>"); return; }
         sender.input.weapon = static_cast<std::uint8_t>(sender.weapon); sendConsoleOutput(sender.peer, "Weapon granted."); return;
     }
@@ -1004,7 +1013,14 @@ void DedicatedServer::tickBots(float dt, double now) {
         if (best<22.0f && now>=bot.nextFireTime) {
             glm::vec3 origin=bot.movement.position+glm::vec3(0,1.62f,0), aim=targetPos+glm::vec3(0,1.15f,0)-origin; float dist=glm::length(aim); if(dist>0.001f) aim/=dist;
             RaycastHit wall=map_.raycastWorldDetailed(origin,aim,dist); if(!wall.hit || wall.distance>=dist-0.15f) {
-                bot.nextFireTime=now+0.18; if(bot.ammo<=0) bot.ammo=30; --bot.ammo; broadcastEvent(GameEventType::WeaponFire,WeaponId::AK47,bot.id,0,origin,aim);
+                if (bot.ammo <= 0) {
+                     const int amount = (std::min)(30, bot.reserveAmmo);
+                     bot.ammo = amount;
+                     bot.reserveAmmo -= amount;
+                     bot.nextFireTime = now + kAk47ReloadTime;
+                     continue;
+                 }
+                 bot.nextFireTime=now+0.18; --bot.ammo; broadcastEvent(GameEventType::WeaponFire,WeaponId::AK47,bot.id,0,origin,aim);
                 if (target) { target->health-=18; broadcastEvent(GameEventType::BloodImpact,WeaponId::AK47,bot.id,target->id,target->movement.position+glm::vec3(0,1.1f,0),-aim); if(target->health<=0){ target->health=0; target->alive=false; target->deaths++; target->respawnTime=now+kRespawnDelay; bot.frags++; broadcastEvent(GameEventType::PlayerKilled,WeaponId::AK47,bot.id,target->id,target->movement.position,-aim,EventFlagNone,true); std::cout<<"[kill] "<<bot.name<<" > "<<target->name<<" [ak47]\n"; } }
                 else if (botTarget) { botTarget->health-=18; broadcastEvent(GameEventType::BloodImpact,WeaponId::AK47,bot.id,botTarget->id,botTarget->movement.position+glm::vec3(0,1.1f,0),-aim); if(botTarget->health<=0){ botTarget->health=0; botTarget->alive=false; botTarget->deaths++; botTarget->respawnTime=now+kRespawnDelay; bot.frags++; broadcastEvent(GameEventType::PlayerKilled,WeaponId::AK47,bot.id,botTarget->id,botTarget->movement.position,-aim,EventFlagNone,true); std::cout<<"[kill] "<<bot.name<<" > "<<botTarget->name<<" [ak47]\n"; } }
             }
