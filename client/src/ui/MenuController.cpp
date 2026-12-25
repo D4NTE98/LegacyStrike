@@ -181,7 +181,7 @@ MainMenuAction MenuController::renderMainMenu(const char* nickname, int activePa
         if(i) ImGui::SameLine();
         ImGui::PushStyleColor(ImGuiCol_Button, i==mainTab_ ? ImVec4(.39f,.43f,.27f,1) : ImVec4(.20f,.23f,.16f,1));
         if(ImGui::Button(tabs[i],ImVec2(navWidth,36))) {
-            if(i==1) { mainTab_=1; action=MainMenuAction::Servers; }
+            if(i==1) { mainTab_=1; if(activePage>=0) action=MainMenuAction::Home; }
             else if(i==4) { mainTab_=4; action=MainMenuAction::Settings; }
             else if(i==5) action=MainMenuAction::Quit;
             else { mainTab_=i; if(activePage>=0) action=MainMenuAction::Home; }
@@ -194,9 +194,6 @@ MainMenuAction MenuController::renderMainMenu(const char* nickname, int activePa
     ImGui::SetWindowFontScale(1.3f);
     ImGui::TextUnformatted("LEGACYSTRIKE");
     ImGui::SetWindowFontScale(1.0f);
-    if(activePage>=0) {
-        ImGui::End(); ImGui::PopStyleColor(6); ImGui::PopStyleVar(); return action;
-    }
     ImGui::SetCursorPos(ImVec2(margin,82));
     ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding,ImVec2(16,16));
     const float height=(std::max)(160.0f,size.y-110);
@@ -225,15 +222,35 @@ MainMenuAction MenuController::renderMainMenu(const char* nickname, int activePa
     ImGui::Separator();
     ImGui::TextDisabled("Friends service not connected");
     ImGui::Spacing();
-    ImGui::TextUnformatted("QUICK ACCESS");
-    ImGui::TextDisabled("Your weapons and profile");
-    if(ImGui::Button("Open inventory",ImVec2(-1,36))) mainTab_=2;
-    if(ImGui::Button("View profile",ImVec2(-1,36))) mainTab_=3;
+    ImGui::TextDisabled("No friends loaded");
     ImGui::EndChild();
     ImGui::EndGroup();
     ImGui::SameLine();
+    if(activePage>=0) {
+        ImGui::PopStyleVar(); ImGui::End(); ImGui::PopStyleColor(6); ImGui::PopStyleVar(); return action;
+    }
     ImGui::BeginChild("##dashboard_body",ImVec2(width-sidebar-ImGui::GetStyle().ItemSpacing.x,height),true,ImGuiWindowFlags_AlwaysUseWindowPadding);
-    if(mainTab_==2) {
+    if(mainTab_==1) {
+        ImGui::TextColored(ImVec4(.91f,.72f,.32f,1),"WYBOR ROZGRYWKI / CHOOSE GAME MODE");
+        ImGui::Separator();
+        ImGui::TextWrapped("Wybierz tryb gry, aby dolaczyc do walki.");
+        const char* names[] = {"LISTA SERWEROW", "TURNIEJOWY 5vs5", "SKRZYDLOWY 2vs2", "TRENING NA BOTY"};
+        const char* descriptions[] = {"Przegladaj dostepne serwery i dolacz do rozgrywki.", "Rywalizacja dwoch piecioosobowych druzyn.", "Szybkie mecze dwuosobowych druzyn.", "Trening z komputerowymi przeciwnikami."};
+        const char* buttons[] = {"SZUKAJ SERWEROW", "ZNAJDZ MECZ", "DOLACZ", "ROZPOCZNIJ TRENING"};
+        const float rowHeight = (std::max)(108.0f,(ImGui::GetContentRegionAvail().y-32.0f)/4.0f);
+        for(int i=0;i<4;++i) {
+            ImGui::PushID(i);
+            ImGui::BeginChild("##mode",ImVec2(0,rowHeight),true,ImGuiWindowFlags_AlwaysUseWindowPadding);
+            ImGui::TextColored(ImVec4(.91f,.72f,.32f,1),"%s",names[i]);
+            ImGui::TextWrapped("%s",descriptions[i]);
+            if(i!=0) ImGui::TextDisabled("Tryb w przygotowaniu");
+            ImGui::BeginDisabled(i!=0);
+            if(ImGui::Button(buttons[i],ImVec2(-1,28))) action=MainMenuAction::Servers;
+            ImGui::EndDisabled();
+            ImGui::EndChild();
+            ImGui::PopID();
+        }
+    } else if(mainTab_==2) {
         ImGui::TextUnformatted("INVENTORY");
         ImGui::Separator();
         const char* weapons[]={"AK-47","Desert Eagle","Knife"};
@@ -260,7 +277,7 @@ MainMenuAction MenuController::renderMainMenu(const char* nickname, int activePa
         ImGui::TextUnformatted("CLASSIC TACTICAL MULTIPLAYER");
         ImGui::SetWindowFontScale(1.0f);
         ImGui::TextWrapped("Explore Dust II, join a server and play with the classic weapon loadout.");
-        if(ImGui::Button("PLAY / SERVER BROWSER",ImVec2(-1,56))) action=MainMenuAction::Servers;
+        if(ImGui::Button("PLAY",ImVec2(-1,56))) mainTab_=1;
         ImGui::Spacing();
         ImGui::Separator();
         ImGui::TextUnformatted("DEVELOPMENT UPDATE");
@@ -283,10 +300,10 @@ ServerMenuAction MenuController::renderServers(
     ServerMenuAction action = ServerMenuAction::None;
     ImGuiIO& io = ImGui::GetIO();
     ImGui::SetNextWindowPos(ImVec2(io.DisplaySize.x * 0.5f, io.DisplaySize.y * 0.5f), ImGuiCond_Always, ImVec2(0.5f, 0.5f));
-    ImGui::SetNextWindowPos(ImVec2(io.DisplaySize.x*.09f,120));
-    ImGui::SetNextWindowSize(ImVec2(io.DisplaySize.x*.82f,(std::max)(160.0f,io.DisplaySize.y-160)));
+    ImGui::SetNextWindowPos(ImVec2(io.DisplaySize.x*.3488f + ImGui::GetStyle().ItemSpacing.x,82));
+    ImGui::SetNextWindowSize(ImVec2(io.DisplaySize.x*.5112f - ImGui::GetStyle().ItemSpacing.x,(std::max)(160.0f,io.DisplaySize.y-110)));
     ImGui::PushStyleVar(ImGuiStyleVar_WindowRounding, 0.0f);
-    ImGui::PushStyleColor(ImGuiCol_WindowBg, ImVec4(0.105f, 0.11f, 0.085f, 0.985f));
+    ImGui::PushStyleColor(ImGuiCol_WindowBg, ImVec4(0.23f, 0.27f, 0.19f, 0.96f));
     ImGui::PushStyleColor(ImGuiCol_Border, ImVec4(0.47f, 0.48f, 0.37f, 1.0f));
     ImGui::Begin("##servers", nullptr, ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoMove);
 
@@ -321,7 +338,7 @@ ServerMenuAction MenuController::renderServers(
 
     ImGui::Separator();
     ImGui::TextUnformatted("Nick"); ImGui::SameLine(); ImGui::SetNextItemWidth(240); ImGui::InputText("##server_nick", nickname, nicknameCapacity);
-    ImGui::SameLine(); ImGui::TextUnformatted("Adres"); ImGui::SameLine(); ImGui::SetNextItemWidth(260); ImGui::InputText("##server_address", serverAddress, serverAddressCapacity);
+    ImGui::TextUnformatted("Adres"); ImGui::SameLine(); ImGui::SetNextItemWidth(260); ImGui::InputText("##server_address", serverAddress, serverAddressCapacity);
     ImGui::Dummy(ImVec2(0, 10));
 
     if (classicDialogButton("POLACZ", ImVec2(130, 34))) action = ServerMenuAction::Connect;
@@ -340,10 +357,10 @@ SettingsMenuAction MenuController::renderSettings(MenuSettingsBinding b) {
     SettingsMenuAction action = SettingsMenuAction::None;
     ImGuiIO& io = ImGui::GetIO();
     ImGui::SetNextWindowPos(ImVec2(io.DisplaySize.x * 0.5f, io.DisplaySize.y * 0.5f), ImGuiCond_Always, ImVec2(0.5f, 0.5f));
-    ImGui::SetNextWindowPos(ImVec2(io.DisplaySize.x*.09f,120));
-    ImGui::SetNextWindowSize(ImVec2(io.DisplaySize.x*.82f,(std::max)(160.0f,io.DisplaySize.y-160)));
+    ImGui::SetNextWindowPos(ImVec2(io.DisplaySize.x*.3488f + ImGui::GetStyle().ItemSpacing.x,82));
+    ImGui::SetNextWindowSize(ImVec2(io.DisplaySize.x*.5112f - ImGui::GetStyle().ItemSpacing.x,(std::max)(160.0f,io.DisplaySize.y-110)));
     ImGui::PushStyleVar(ImGuiStyleVar_WindowRounding, 0.0f);
-    ImGui::PushStyleColor(ImGuiCol_WindowBg, ImVec4(0.105f, 0.11f, 0.085f, 0.985f));
+    ImGui::PushStyleColor(ImGuiCol_WindowBg, ImVec4(0.23f, 0.27f, 0.19f, 0.96f));
     ImGui::PushStyleColor(ImGuiCol_Border, ImVec4(0.47f, 0.48f, 0.37f, 1.0f));
     ImGui::Begin("##options", nullptr, ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoMove);
 
@@ -354,7 +371,7 @@ SettingsMenuAction MenuController::renderSettings(MenuSettingsBinding b) {
     for (int i = 0; i < 5; ++i) {
         if (i) ImGui::SameLine();
         ImGui::PushStyleColor(ImGuiCol_Button, i == settingsTab_ ? ImVec4(0.34f, 0.35f, 0.27f, 1.0f) : ImVec4(0.20f, 0.21f, 0.17f, 1.0f));
-        if (ImGui::Button(tabs[i], ImVec2(122, 26))) settingsTab_ = i;
+        if (ImGui::Button(tabs[i], ImVec2((ImGui::GetWindowWidth()-48.0f)/5.0f,26))) settingsTab_ = i;
         ImGui::PopStyleColor();
     }
 
