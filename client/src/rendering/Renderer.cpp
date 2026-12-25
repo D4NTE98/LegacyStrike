@@ -528,7 +528,15 @@ struct CascadedShadows {
         const float radii[]={24.0f,60.0f,130.0f};
         for(int i=0;i<3;++i){
             const float radius=radii[i];
-            auto view=glm::lookAt(camera+sun*180.0f,camera,glm::vec3(0,1,0));
+            const glm::vec3 right = glm::normalize(glm::cross(-sun, glm::vec3(0,1,0)));
+            const glm::vec3 up = glm::normalize(glm::cross(right, -sun));
+            const float texel = 2.0f * radius / resolution;
+            const float x = glm::dot(camera, right);
+            const float y = glm::dot(camera, up);
+            const glm::vec3 center = camera
+                + right * (std::round(x / texel) * texel - x)
+                + up * (std::round(y / texel) * texel - y);
+            auto view=glm::lookAt(center+sun*180.0f,center,glm::vec3(0,1,0));
             auto projection=glm::ortho(-radius,radius,-radius,radius,0.1f,360.0f);
             matrices[i]=projection*view;
             attach(0x8D40,0x8D00,GL_TEXTURE_2D,textures[i],0);
