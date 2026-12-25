@@ -129,6 +129,7 @@ void main() {
         const std::string fsSource = loadShaderSource("world.frag", R"GLSL(#version 120
 uniform sampler2D albedo;
 uniform int hdr;
+uniform int flashlightEnabled;
 uniform int shadowsEnabled;
 uniform sampler2D shadow0;
 uniform sampler2D shadow1;
@@ -146,9 +147,9 @@ float pcf(sampler2D tex, mat4 matrix, float bias) {
     vec3 p=clip.xyz/clip.w*0.5+0.5;
     if(p.x<0.002||p.x>0.998||p.y<0.002||p.y>0.998||p.z<0.0||p.z>1.0) return 1.0;
     float sum=0.0;
-    for(int x=-1;x<=1;++x) for(int y=-1;y<=1;++y)
+    for(int x=-2;x<=2;++x) for(int y=-2;y<=2;++y)
         sum+=p.z-bias<=texture2D(tex,p.xy+vec2(float(x),float(y))*shadowTexel).r?1.0:0.0;
-    return sum/9.0;
+    return sum/25.0;
 }
 void main() {
     vec3 base = pow(max(texture2D(albedo, gl_TexCoord[0].xy).rgb * gl_Color.rgb, vec3(0.0)), vec3(2.2));
@@ -183,6 +184,13 @@ void main() {
     }
     vec3 color = base * vec3(0.43,0.47,0.53)
         + ((1.0-f)*base/3.14159+spec)*vec3(3.0,2.78,2.45)*nl*mix(0.10,1.0,visibility)*smoothstep(0.12,0.72,max(gl_Color.r,max(gl_Color.g,gl_Color.b)));
+    if (flashlightEnabled != 0) {
+        float distanceToLight = length(position);
+        vec3 toLight = -position / max(distanceToLight, 0.001);
+        float cone = smoothstep(0.88, 0.975, toLight.z);
+        float falloff = 1.0 / (1.0 + 0.065 * distanceToLight * distanceToLight);
+        color += base * vec3(2.4, 2.35, 2.15) * cone * falloff * max(dot(N,toLight),0.0);
+    }
     if (hdr != 0) { gl_FragColor = vec4(color,1.0); return; }
     color = clamp((color*(2.51*color+0.03))/(color*(2.43*color+0.59)+0.14),0.0,1.0);
     gl_FragColor = vec4(pow(color,vec3(1.0/2.2)),1.0);
@@ -897,7 +905,7 @@ void Renderer::ensureWorldDisplayList(const Map& map) {
     glEndList();
 }
 
-void Renderer::drawWorld(const Map& map) {
+void Renderer::drawWorld(const Map& map, bool flashlight) {
     drawSkybox(map);
 
     if (!map.surfaces().empty()) {
@@ -912,7 +920,10 @@ void Renderer::drawWorld(const Map& map) {
                 using Uniform = void (APIENTRY*)(GLint,GLint);
                 auto location=WorldLighting::proc<Location>("glGetUniformLocation");
                 auto uniform=WorldLighting::proc<Uniform>("glUniform1i");
-                if(location&&uniform) uniform(location(worldLighting.program,"hdr"),hdrActive?1:0);
+                if(location&&uniform) {
+                    uniform(location(worldLighting.program,"hdr"),hdrActive?1:0);
+                    uniform(location(worldLighting.program,"flashlightEnabled"),flashlight?1:0);
+                }
             }
             if (worldGeometry.buffer) worldGeometry.draw();
             else glCallList(static_cast<GLuint>(worldDisplayList_));
