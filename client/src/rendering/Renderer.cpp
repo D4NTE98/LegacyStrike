@@ -35,6 +35,8 @@
 #include <functional>
 #include <vector>
 #include <glm/geometric.hpp>
+#include <glm/gtc/matrix_transform.hpp>
+#include <glm/gtc/type_ptr.hpp>
 
 namespace LegacyStrike {
 namespace {
@@ -100,7 +102,9 @@ public:
 varying vec3 position;
 varying vec3 normal;
 varying vec3 sun;
+varying vec3 worldPosition;
 void main() {
+    worldPosition = gl_Vertex.xyz;
     position = (gl_ModelViewMatrix * gl_Vertex).xyz;
     normal = gl_NormalMatrix * gl_Normal;
     sun = mat3(gl_ModelViewMatrix) * normalize(vec3(-0.42,0.64,-0.58));
@@ -113,12 +117,27 @@ void main() {
         const char* fs = R"GLSL(#version 120
 uniform sampler2D albedo;
 uniform int hdr;
+uniform int shadowsEnabled;
+uniform sampler2D shadow0;
+uniform sampler2D shadow1;
+uniform sampler2D shadow2;
+uniform mat4 light0;
+uniform mat4 light1;
+uniform mat4 light2;
+uniform float shadowTexel;
+varying vec3 worldPosition;
 varying vec3 position;
 varying vec3 normal;
 varying vec3 sun;
 void main() {
     vec3 base = pow(max(texture2D(albedo, gl_TexCoord[0].xy).rgb * gl_Color.rgb, vec3(0.0)), vec3(2.2));
     vec3 N = normalize(normal);
+    vec2 uv=gl_TexCoord[0].xy;
+    float h=dot(texture2D(albedo,uv).rgb,vec3(0.299,0.587,0.114));
+    vec3 dpdx=dFdx(position), dpdy=dFdy(position);
+    vec3 gradient=(cross(dpdy,N)*dFdx(h)+cross(N,dpdx)*dFdy(h));
+    float determinant=dot(dpdx,cross(dpdy,N));
+    if(abs(determinant)>0.000001) N=normalize(N-gradient/determinant*0.012);
     vec3 L = normalize(sun);
     vec3 V = normalize(-position);
     vec3 H = (L+V) / max(length(L+V), 0.0001);
@@ -133,8 +152,16 @@ void main() {
     float g = nv/(nv*(1.0-k)+k) * nl/(nl*(1.0-k)+k);
     vec3 f = vec3(0.04)+vec3(0.96)*pow(1.0-vh,5.0);
     vec3 spec = d*g*f/max(4.0*nv*nl,0.001);
+    float visibility=1.0;
+    if(shadowsEnabled!=0){
+        float dist=length(position);
+        float bias=max(0.00035,0.0015*(1.0-nl));
+        if(dist<18.0) visibility=pcf(shadow0,light0,bias);
+        else if(dist<48.0) visibility=pcf(shadow1,light1,bias);
+        else if(dist<110.0) visibility=pcf(shadow2,light2,bias);
+    }
     vec3 color = base * vec3(0.425,0.475,0.55)
-        + ((1.0-f)*base/3.14159+spec)*vec3(3.1,2.9,2.6)*nl;
+        + ((1.0-f)*base/3.14159+spec)*vec3(3.1,2.9,2.6)*nl*visibility;
     if (hdr != 0) { gl_FragColor = vec4(color,1.0); return; }
     color = clamp((color*(2.51*color+0.03))/(color*(2.43*color+0.59)+0.14),0.0,1.0);
     gl_FragColor = vec4(pow(color,vec3(1.0/2.2)),1.0);
