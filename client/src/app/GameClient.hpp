@@ -121,6 +121,13 @@ private:
     bool reverseMouseY_{false};
     bool rawMouse_{true};
     bool vsync_{true};
+    bool damageFeedback_{true};
+    bool landingShake_{true};
+    bool ssao_{true}, bloom_{true}, fxaa_{true}, shadows_{true};
+    int feedbackHealth_{-1};
+    double damageTime_{-10.0}, directionTime_{-10.0}, landingTime_{-10.0};
+    float damageStrength_{0.0f}, landingStrength_{0.0f};
+    glm::vec3 damageDirection_{0.0f};
     bool leftHand_{false};
     bool thirdPerson_{false};
     bool handToggleLatch_{false};
