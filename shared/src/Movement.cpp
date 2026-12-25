@@ -207,14 +207,15 @@ void simulateMovement(MovementState& st, const MovementInput& in, float dt,
     const bool suppressFriction =
         c.legacyGroundStrafe && st.grounded && (duckTransitionPulse || (st.duckAmount > 0.05f && st.duckAmount < 0.95f));
 
+    const bool jumpNow = st.grounded && in.jump && (c.autoBunnyHop || !st.previousJumpInput);
     if (st.grounded) {
-        friction(st, dt, c, suppressFriction);
+        if (!jumpNow) friction(st, dt, c, suppressFriction);
         accelerate(st, wishDir, wishSpeed, c.svAccelerate, dt);
         if (c.legacyGroundStrafe && duckTransitionPulse) {
             groundStrafeImpulse(st, in, wishDir, wishSpeed, c);
         }
 
-        if (in.jump && (c.autoBunnyHop || !st.previousJumpInput)) {
+        if (jumpNow) {
             st.velocity.y = c.jumpVelocity;
             st.grounded = false;
         }
