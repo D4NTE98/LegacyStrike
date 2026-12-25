@@ -1005,7 +1005,7 @@ void Renderer::drawViewWeapon(WeaponId weapon, const ViewModelPlayback& playback
         : (weapon == WeaponId::AK47 ? ak47ViewModel_ : deagleViewModel_);
     const auto& textures = weapon == WeaponId::Knife ? knifeTextures_
         : (weapon == WeaponId::AK47 ? ak47Textures_ : deagleTextures_);
-    const bool nativeLeftHand = model.loaded() && weapon == WeaponId::AK47;
+    const bool nativeLeftHand = model.loaded() && (weapon == WeaponId::AK47 || weapon == WeaponId::Deagle);
     if (leftHand != nativeLeftHand) glScalef(-1.0f, 1.0f, 1.0f);
 
     if (model.loaded()) {
