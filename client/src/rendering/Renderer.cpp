@@ -62,6 +62,8 @@ struct BmpInfoHeader {
 };
 #pragma pack(pop)
 
+bool hdrActive = false;
+
 class WorldLighting {
 public:
     using Create = GLuint (APIENTRY*)(GLenum);
@@ -110,6 +112,7 @@ void main() {
 )GLSL";
         const char* fs = R"GLSL(#version 120
 uniform sampler2D albedo;
+uniform int hdr;
 varying vec3 position;
 varying vec3 normal;
 varying vec3 sun;
@@ -132,6 +135,7 @@ void main() {
     vec3 spec = d*g*f/max(4.0*nv*nl,0.001);
     vec3 color = base * vec3(0.425,0.475,0.55)
         + ((1.0-f)*base/3.14159+spec)*vec3(3.1,2.9,2.6)*nl;
+    if (hdr != 0) { gl_FragColor = vec4(color,1.0); return; }
     color = clamp((color*(2.51*color+0.03))/(color*(2.43*color+0.59)+0.14),0.0,1.0);
     gl_FragColor = vec4(pow(color,vec3(1.0/2.2)),1.0);
 }
@@ -174,6 +178,120 @@ void main() {
 };
 
 WorldLighting worldLighting;
+
+struct HdrTarget {
+    using Generate = void (APIENTRY*)(GLsizei, GLuint*);
+    using Bind = void (APIENTRY*)(GLenum, GLuint);
+    using Delete = void (APIENTRY*)(GLsizei, const GLuint*);
+    using Attach = void (APIENTRY*)(GLenum, GLenum, GLenum, GLuint, GLint);
+    using Check = GLenum (APIENTRY*)(GLenum);
+    GLuint fbo=0, color=0, depth=0, program=0;
+    int width=0, height=0;
+    Bind bind=nullptr;
+    Delete release=nullptr;
+    WorldLighting::Action use=nullptr, destroy=nullptr;
+
+    void clear() {
+        if (fbo && release) release(1,&fbo);
+        if (color) glDeleteTextures(1,&color);
+        if (depth) glDeleteTextures(1,&depth);
+        fbo=color=depth=0;
+        width=height=0;
+    }
+
+    bool initProgram() {
+        if (program) return true;
+        auto create=WorldLighting::proc<WorldLighting::Create>("glCreateShader");
+        auto source=WorldLighting::proc<WorldLighting::Source>("glShaderSource");
+        auto compile=WorldLighting::proc<WorldLighting::Action>("glCompileShader");
+        auto status=WorldLighting::proc<WorldLighting::Status>("glGetShaderiv");
+        auto del=WorldLighting::proc<WorldLighting::Action>("glDeleteShader");
+        auto make=WorldLighting::proc<WorldLighting::Program>("glCreateProgram");
+        auto attach=WorldLighting::proc<WorldLighting::Attach>("glAttachShader");
+        auto link=WorldLighting::proc<WorldLighting::Action>("glLinkProgram");
+        auto check=WorldLighting::proc<WorldLighting::Status>("glGetProgramiv");
+        use=WorldLighting::proc<WorldLighting::Action>("glUseProgram");
+        destroy=WorldLighting::proc<WorldLighting::Action>("glDeleteProgram");
+        if (!create||!source||!compile||!status||!del||!make||!attach||!link||!check||!use||!destroy) return false;
+        const char* vs=R"GLSL(#version 120
+void main(){ gl_Position=gl_Vertex; gl_TexCoord[0]=gl_MultiTexCoord0; }
+)GLSL";
+        const char* fs=R"GLSL(#version 120
+uniform sampler2D scene;
+void main(){
+    vec3 c=max(texture2D(scene,gl_TexCoord[0].xy).rgb,vec3(0.0));
+    c=clamp((c*(2.51*c+0.03))/(c*(2.43*c+0.59)+0.14),0.0,1.0);
+    gl_FragColor=vec4(pow(c,vec3(1.0/2.2)),1.0);
+}
+)GLSL";
+        GLuint shaders[]={create(0x8B31),create(0x8B30)};
+        const char* sources[]={vs,fs};
+        bool valid=true;
+        for(int i=0;i<2;++i){
+            source(shaders[i],1,&sources[i],nullptr); compile(shaders[i]);
+            GLint ok=0; status(shaders[i],0x8B81,&ok); valid=valid&&ok;
+        }
+        if(valid){
+            program=make(); attach(program,shaders[0]); attach(program,shaders[1]); link(program);
+            GLint ok=0; check(program,0x8B82,&ok);
+            if(!ok){destroy(program);program=0;}
+        }
+        for(auto shader:shaders) del(shader);
+        return program!=0;
+    }
+
+    bool begin(int w,int h) {
+        if(w<=0||h<=0||!initProgram()) return false;
+        if(!fbo||width!=w||height!=h){
+            clear();
+            auto gen=WorldLighting::proc<Generate>("glGenFramebuffers");
+            bind=WorldLighting::proc<Bind>("glBindFramebuffer");
+            release=WorldLighting::proc<Delete>("glDeleteFramebuffers");
+            auto attach=WorldLighting::proc<Attach>("glFramebufferTexture2D");
+            auto check=WorldLighting::proc<Check>("glCheckFramebufferStatus");
+            if(!gen||!bind||!release||!attach||!check) return false;
+            gen(1,&fbo); bind(0x8D40,fbo);
+            glGenTextures(1,&color); glBindTexture(GL_TEXTURE_2D,color);
+            glTexImage2D(GL_TEXTURE_2D,0,0x881A,w,h,0,GL_RGBA,GL_FLOAT,nullptr);
+            glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MIN_FILTER,GL_LINEAR);
+            glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MAG_FILTER,GL_LINEAR);
+            attach(0x8D40,0x8CE0,GL_TEXTURE_2D,color,0);
+            glGenTextures(1,&depth); glBindTexture(GL_TEXTURE_2D,depth);
+            glTexImage2D(GL_TEXTURE_2D,0,0x81A6,w,h,0,GL_DEPTH_COMPONENT,GL_UNSIGNED_INT,nullptr);
+            glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MIN_FILTER,GL_NEAREST);
+            glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MAG_FILTER,GL_NEAREST);
+            attach(0x8D40,0x8D00,GL_TEXTURE_2D,depth,0);
+            glBindTexture(GL_TEXTURE_2D,0);
+            if(check(0x8D40)!=0x8CD5){bind(0x8D40,0);clear();return false;}
+            width=w;height=h;
+        }
+        bind(0x8D40,fbo);
+        return true;
+    }
+
+    void finish(){
+        if(!hdrActive) return;
+        hdrActive=false;
+        bind(0x8D40,0);
+        glViewport(0,0,width,height);
+        glPushAttrib(GL_ENABLE_BIT|GL_COLOR_BUFFER_BIT|GL_DEPTH_BUFFER_BIT|GL_TEXTURE_BIT);
+        glDisable(GL_DEPTH_TEST); glDisable(GL_BLEND); glDisable(GL_CULL_FACE);
+        glDepthMask(GL_FALSE);
+        glEnable(GL_TEXTURE_2D); glBindTexture(GL_TEXTURE_2D,color);
+        use(program);
+        glBegin(GL_QUADS);
+        glTexCoord2f(0,0);glVertex2f(-1,-1);
+        glTexCoord2f(1,0);glVertex2f(1,-1);
+        glTexCoord2f(1,1);glVertex2f(1,1);
+        glTexCoord2f(0,1);glVertex2f(-1,1);
+        glEnd();
+        use(0);glPopAttrib();
+    }
+
+    void shutdown(){clear();if(program&&destroy)destroy(program);program=0;hdrActive=false;}
+};
+
+HdrTarget hdrTarget;
 
 struct WorldVertex {
     GLfloat position[3], normal[3], uv[2], color[4];
@@ -379,7 +497,10 @@ void Renderer::drawMdl(const GoldSrcMdl& model, const std::vector<unsigned int>&
     glColor3f(1.0f, 1.0f, 1.0f);
 }
 
+void Renderer::finish3D() { hdrTarget.finish(); }
+
 void Renderer::begin3D(int width, int height, float fov, const glm::vec3& cameraPosition, float yaw, float pitch) {
+    hdrActive = hdrTarget.begin(width,height);
     cameraPosition_ = cameraPosition;
     cameraYaw_ = yaw;
     cameraPitch_ = pitch;
@@ -555,7 +676,14 @@ void Renderer::drawWorld(const Map& map) {
         ensureWorldDisplayList(map);
         glColor3f(1.0f, 1.0f, 1.0f);
         if (worldDisplayList_ != 0u || worldGeometry.buffer != 0u) {
-            if (worldLighting.program) worldLighting.use(worldLighting.program);
+            if (worldLighting.program) {
+                worldLighting.use(worldLighting.program);
+                using Location = GLint (APIENTRY*)(GLuint,const char*);
+                using Uniform = void (APIENTRY*)(GLint,GLint);
+                auto location=WorldLighting::proc<Location>("glGetUniformLocation");
+                auto uniform=WorldLighting::proc<Uniform>("glUniform1i");
+                if(location&&uniform) uniform(location(worldLighting.program,"hdr"),hdrActive?1:0);
+            }
             if (worldGeometry.buffer) worldGeometry.draw();
             else glCallList(static_cast<GLuint>(worldDisplayList_));
             if (worldLighting.program) worldLighting.use(0);
@@ -898,6 +1026,7 @@ void Renderer::clearMapTextures() {
 }
 
 void Renderer::shutdown() {
+    hdrTarget.shutdown();
     worldLighting.shutdown();
     clearWorldDisplayList();
     clearMapTextures();
