@@ -39,6 +39,7 @@ struct MenuSettingsBinding {
     bool* vsync{nullptr};
     float* crosshairSize{nullptr};
     float* crosshairColor{nullptr};
+    bool *ssao{}, *bloom{}, *fxaa{}, *shadows{}, *damageFeedback{}, *landingShake{};
 };
 
 enum class MainMenuAction { None, Servers, Settings, Quit, Home };

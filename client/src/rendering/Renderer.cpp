@@ -287,6 +287,9 @@ void main(){ gl_Position=gl_Vertex; gl_TexCoord[0]=gl_MultiTexCoord0; }
 uniform sampler2D scene;
 uniform sampler2D sceneDepth;
 uniform vec2 pixel;
+uniform int enableSSAO;
+uniform int enableBloom;
+uniform int enableFXAA;
 float linearDepth(vec2 uv) {
     float z=texture2D(sceneDepth,uv).r*2.0-1.0;
     return (2.0*0.05*320.0)/(320.0+0.05-z*(320.0-0.05));
@@ -308,7 +311,21 @@ void main(){
     float vertical=abs(dot(n-south,weights));
     float contrast=max(horizontal,vertical);
     float edge=smoothstep(0.08,0.35,contrast)*0.35;
-    c=mix(c,horizontal>vertical?(e+w)*0.5:(n+south)*0.5,edge);
+    if(enableFXAA!=0) {
+        float nw=dot(texture2D(scene,uv-pixel).rgb,weights);
+        float ne=dot(texture2D(scene,uv+vec2(pixel.x,-pixel.y)).rgb,weights);
+        float sw=dot(texture2D(scene,uv+vec2(-pixel.x,pixel.y)).rgb,weights);
+        float se=dot(texture2D(scene,uv+pixel).rgb,weights);
+        vec2 dir=vec2(-((nw+ne)-(sw+se)),(nw+sw)-(ne+se));
+        float reduce=max((nw+ne+sw+se)*0.03125,0.0078125);
+        dir=clamp(dir/(min(abs(dir.x),abs(dir.y))+reduce),-8.0,8.0)*pixel;
+        vec3 a=0.5*(texture2D(scene,uv+dir*(-0.166667)).rgb+texture2D(scene,uv+dir*0.166667).rgb);
+        vec3 b=a*0.5+0.25*(texture2D(scene,uv-dir*0.5).rgb+texture2D(scene,uv+dir*0.5).rgb);
+        float lo=min(dot(c,weights),min(min(nw,ne),min(sw,se)));
+        float hi=max(dot(c,weights),max(max(nw,ne),max(sw,se)));
+        float lb=dot(b,weights);
+        if(hi-lo>max(0.0312,hi*0.125)) c=(lb<lo||lb>hi)?a:b;
+    }
     float d=linearDepth(uv);
     float occlusion=0.0;
     float samples=0.0;
@@ -316,7 +333,7 @@ void main(){
     for(int i=0;i<8;++i){
         float angle=float(i)*0.78539816;
         vec2 dir=vec2(cos(angle),sin(angle));
-        for(int ring=1;ring<=3;++ring) {
+        if(enableSSAO!=0) for(int ring=1;ring<=3;++ring) {
             float radius=clamp(0.20/(max(d,0.2)*pixel.y),2.0,32.0)*float(ring)/3.0;
             vec2 offset=dir*pixel*radius;
             float neighbor=linearDepth(clamp(uv+offset,pixel,1.0-pixel));
@@ -325,11 +342,11 @@ void main(){
             occlusion+=smoothstep(0.035,0.16,delta)*(1.0-smoothstep(0.25,0.85,delta))*weight;
             samples+=weight;
         }
-        bloom+=bright(clamp(uv+dir*pixel*5.0,pixel,1.0-pixel))*0.065;
-        bloom+=bright(clamp(uv+dir*pixel*11.0,pixel,1.0-pixel))*0.035;
+        if(enableBloom!=0) bloom+=bright(clamp(uv+dir*pixel*5.0,pixel,1.0-pixel))*0.065;
+        if(enableBloom!=0) bloom+=bright(clamp(uv+dir*pixel*11.0,pixel,1.0-pixel))*0.035;
     }
     if(d<319.0) c*=1.0-0.48*clamp(occlusion/max(samples,0.001),0.0,1.0);
-    c+=bloom*0.22;
+    if(enableBloom!=0) c+=bloom*0.22;
     c*=1.06;
     c=clamp((c*(2.51*c+0.03))/(c*(2.43*c+0.59)+0.14),0.0,1.0);
     c=pow(c,vec3(1.0/2.2));
@@ -390,6 +407,7 @@ void main(){
         return true;
     }
 
+    bool ssao=true, bloom=true, fxaa=true;
     void finish(){
         if(!hdrActive) return;
         hdrActive=false;
@@ -413,6 +431,9 @@ void main(){
             active(0x84C0); glBindTexture(GL_TEXTURE_2D,color);
             uniform(location(program,"scene"),0);
             uniform(location(program,"sceneDepth"),1);
+            uniform(location(program,"enableSSAO"),ssao?1:0);
+            uniform(location(program,"enableBloom"),bloom?1:0);
+            uniform(location(program,"enableFXAA"),fxaa?1:0);
             uniform2(location(program,"pixel"),1.0f/width,1.0f/height);
         }
         glBegin(GL_QUADS);
@@ -919,6 +940,10 @@ void Renderer::ensureWorldDisplayList(const Map& map) {
     glEndList();
 }
 
+static bool sunShadowsEnabled = true;
+void Renderer::setGraphicsEffects(bool ssao, bool bloom, bool fxaa, bool shadows) {
+    hdrTarget.ssao=ssao; hdrTarget.bloom=bloom; hdrTarget.fxaa=fxaa; sunShadowsEnabled=shadows;
+}
 void Renderer::drawWorld(const Map& map, bool flashlight) {
     drawSkybox(map);
 
@@ -927,7 +952,7 @@ void Renderer::drawWorld(const Map& map, bool flashlight) {
         glColor3f(1.0f, 1.0f, 1.0f);
         if (worldDisplayList_ != 0u || worldGeometry.buffer != 0u) {
             if (worldLighting.program) {
-                const bool shadows = cascadedShadows.render(cameraPosition_, worldDisplayList_);
+                const bool shadows = sunShadowsEnabled && cascadedShadows.render(cameraPosition_, worldDisplayList_);
                 worldLighting.use(worldLighting.program);
                 cascadedShadows.uniforms(worldLighting.program, shadows);
                 using Location = GLint (APIENTRY*)(GLuint,const char*);
