@@ -20,6 +20,8 @@
 
 #include "ui/GameMenus.hpp"
 #include <imgui.h>
+#include <algorithm>
+#include <string>
 
 namespace LegacyStrike {
 
