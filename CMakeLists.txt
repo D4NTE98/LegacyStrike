@@ -69,6 +69,11 @@ endif()
 if(LEGACYSTRIKE_BUILD_CLIENT)
     find_package(OpenGL REQUIRED)
     FetchContent_MakeAvailable(glfw imgui)
+    FetchContent_Declare(nanosvg
+        GIT_REPOSITORY https://github.com/memononen/nanosvg.git
+        GIT_TAG master
+        GIT_SHALLOW TRUE)
+    FetchContent_MakeAvailable(nanosvg)
 
     add_library(imgui_lib STATIC
         ${imgui_SOURCE_DIR}/imgui.cpp
@@ -172,7 +177,7 @@ if(LEGACYSTRIKE_BUILD_CLIENT)
     )
     add_executable(legacystrike_client ${LEGACYSTRIKE_CLIENT_SOURCES})
     source_group(TREE "${CMAKE_CURRENT_SOURCE_DIR}/client/src" PREFIX "client" FILES ${LEGACYSTRIKE_CLIENT_SOURCES})
-    target_include_directories(legacystrike_client PRIVATE client/src)
+    target_include_directories(legacystrike_client PRIVATE client/src ${nanosvg_SOURCE_DIR}/src)
     target_link_libraries(legacystrike_client PRIVATE
         legacy_shared
         enet
