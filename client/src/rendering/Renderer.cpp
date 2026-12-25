@@ -146,7 +146,7 @@ void main() {
     vec3 dpdx=dFdx(position), dpdy=dFdy(position);
     vec3 gradient=(cross(dpdy,N)*dFdx(h)+cross(N,dpdx)*dFdy(h));
     float determinant=dot(dpdx,cross(dpdy,N));
-    if(abs(determinant)>0.000001) N=normalize(N-gradient/determinant*0.012);
+    if(abs(determinant)>0.000001) N=normalize(N-gradient/determinant*0.003);
     vec3 L = normalize(sun);
     vec3 V = normalize(-position);
     vec3 H = (L+V) / max(length(L+V), 0.0001);
@@ -154,7 +154,7 @@ void main() {
     float nv = max(dot(N,V),0.001);
     float nh = max(dot(N,H),0.0);
     float vh = max(dot(V,H),0.0);
-    float rough = 0.78;
+    float rough = 0.88;
     float a2 = pow(rough,4.0);
     float d = a2 / (3.14159 * pow(nh*nh*(a2-1.0)+1.0,2.0));
     float k = pow(rough+1.0,2.0)/8.0;
@@ -169,8 +169,8 @@ void main() {
         else if(dist<48.0) visibility=pcf(shadow1,light1,bias);
         else if(dist<110.0) visibility=pcf(shadow2,light2,bias);
     }
-    vec3 color = base * vec3(0.425,0.475,0.55)
-        + ((1.0-f)*base/3.14159+spec)*vec3(3.1,2.9,2.6)*nl*visibility;
+    vec3 color = base * vec3(0.56,0.59,0.64)
+        + ((1.0-f)*base/3.14159+spec)*vec3(2.4,2.32,2.18)*nl*mix(0.22,1.0,visibility);
     if (hdr != 0) { gl_FragColor = vec4(color,1.0); return; }
     color = clamp((color*(2.51*color+0.03))/(color*(2.43*color+0.59)+0.14),0.0,1.0);
     gl_FragColor = vec4(pow(color,vec3(1.0/2.2)),1.0);
