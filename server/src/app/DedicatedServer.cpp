@@ -416,7 +416,10 @@ void DedicatedServer::tick(float dt) {
         input.jump = (client.input.buttons & ButtonJump) != 0;
         input.duck = (client.input.buttons & ButtonDuck) != 0;
         input.autoGroundStrafe = client.name == "D4NTE" && (client.input.buttons & ButtonDevAutoGroundStrafe) != 0;
-        simulateMovement(client.movement, input, dt, map_);
+        MovementConfig movementConfig{};
+        movementConfig.autoBunnyHop = (client.input.buttons & ButtonAutoBhop) != 0;
+        movementConfig.legacyGroundStrafe = input.autoGroundStrafe;
+        simulateMovement(client.movement, input, dt, map_, movementConfig);
 
         if (now - client.lastShotTime > 0.90) client.recoilIndex = 0;
         const std::uint16_t pressed = static_cast<std::uint16_t>(client.input.buttons & ~client.previousButtons);

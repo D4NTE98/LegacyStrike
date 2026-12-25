@@ -162,9 +162,8 @@ bool decodeMipTexture(const std::vector<std::uint8_t>& bytes, std::size_t mtBase
     MipTex mt{}; std::memcpy(&mt, bytes.data() + mtBase, sizeof(mt));
     if (mt.width == 0 || mt.height == 0 || mt.width > 4096 || mt.height > 4096 || mt.offsets[0] == 0) return false;
     const std::size_t pixelCount = static_cast<std::size_t>(mt.width) * static_cast<std::size_t>(mt.height);
-    const std::size_t mipBytes = pixelCount + pixelCount / 4u + pixelCount / 16u + pixelCount / 64u;
-    const std::size_t pixels = mtBase + static_cast<std::size_t>(mt.offsets[0]);
-    const std::size_t paletteCountPos = pixels + mipBytes;
+        const std::size_t pixels = mtBase + static_cast<std::size_t>(mt.offsets[0]);
+    const std::size_t paletteCountPos = mtBase + static_cast<std::size_t>(mt.offsets[3]) + pixelCount / 64u;
     if (pixels + pixelCount > bytes.size() || paletteCountPos + 2u > bytes.size()) return false;
     std::uint16_t paletteCount{}; std::memcpy(&paletteCount, bytes.data() + paletteCountPos, 2u);
     if (paletteCount == 0 || paletteCount > 256) return false;
@@ -191,9 +190,31 @@ bool loadTextureFromWad(const std::string& wadPath, const std::string& textureNa
 }
 
 std::vector<std::string> wadCandidates(const std::string& wadList, const std::string& bspPath) {
-    std::vector<std::string> out; std::string item; std::istringstream ss(wadList);
-    while(std::getline(ss,item,';')){ if(item.empty())continue; std::replace(item.begin(),item.end(),'\\','/'); const std::string base=std::filesystem::path(item).filename().string(); if(base.empty())continue;
-        out.push_back(assetPath("wads/"+base)); out.push_back(assetPath(base)); out.push_back((std::filesystem::path(bspPath).parent_path()/base).string());
+    namespace fs = std::filesystem;
+    std::vector<std::string> out;
+    const auto add = [&](const fs::path& path) {
+        const auto value = path.lexically_normal().string();
+        if (std::find(out.begin(), out.end(), value) == out.end()) out.push_back(value);
+    };
+    const auto mapDir = fs::path(bspPath).parent_path();
+    const std::vector<fs::path> roots = {
+        fs::path(assetPath("wads")), fs::path(assetPath("")),
+        mapDir, mapDir.parent_path(), mapDir.parent_path() / "wads",
+        fs::path("cstrike"), fs::path("valve")
+    };
+    std::string item;
+    std::istringstream ss(wadList);
+    while (std::getline(ss, item, ';')) {
+        std::replace(item.begin(), item.end(), '\\', '/');
+        const auto base = fs::path(item).filename();
+        if (base.empty()) continue;
+        for (const auto& root : roots) add(root / base);
+    }
+    for (const auto& root : roots) {
+        std::error_code ec;
+        for (fs::directory_iterator it(root, ec), end; !ec && it != end; it.increment(ec)) {
+            if (lower(it->path().extension().string()) == ".wad") add(it->path());
+        }
     }
     return out;
 }
@@ -474,9 +495,8 @@ bool Map::loadBsp30(const std::string& path) {
                 if (mt.offsets[0] == 0 || mt.width == 0 || mt.height == 0 || mt.width > 4096 || mt.height > 4096) continue;
 
                 const std::size_t pixelCount = static_cast<std::size_t>(mt.width) * static_cast<std::size_t>(mt.height);
-                const std::size_t mipBytes = pixelCount + pixelCount / 4u + pixelCount / 16u + pixelCount / 64u;
-                const std::size_t pixels = mtBase + static_cast<std::size_t>(mt.offsets[0]);
-                const std::size_t paletteCountPos = pixels + mipBytes;
+                                const std::size_t pixels = mtBase + static_cast<std::size_t>(mt.offsets[0]);
+                const std::size_t paletteCountPos = mtBase + static_cast<std::size_t>(mt.offsets[3]) + pixelCount / 64u;
                 if (pixels + pixelCount > file.size() || paletteCountPos + 2u > file.size()) continue;
                 std::uint16_t paletteCount = 0;
                 std::memcpy(&paletteCount, file.data() + paletteCountPos, 2u);
@@ -505,7 +525,17 @@ bool Map::loadBsp30(const std::string& path) {
     for (auto& texture : textures_) {
         if (!texture.rgba.empty() || texture.name.empty()) continue;
         for (const auto& wad : externalWads) { if (loadTextureFromWad(wad, texture.name, texture)) break; }
-        if (texture.rgba.empty()) generateProceduralTexture(texture);
+        if (texture.rgba.empty()) {
+            const auto base = proceduralBaseColor(texture.name);
+            texture.width = (std::clamp)(texture.width, 1, 4096);
+            texture.height = (std::clamp)(texture.height, 1, 4096);
+            texture.rgba.resize(static_cast<std::size_t>(texture.width) * texture.height * 4u);
+            for (std::size_t i = 0; i < texture.rgba.size(); i += 4) {
+                texture.rgba[i] = base[0]; texture.rgba[i+1] = base[1];
+                texture.rgba[i+2] = base[2]; texture.rgba[i+3] = 255;
+            }
+            texture.procedural = true;
+        }
     }
 
     const auto& lightLump = header.lumps[kLumpLighting];

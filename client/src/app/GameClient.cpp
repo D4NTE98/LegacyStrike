@@ -396,6 +396,7 @@ void GameClient::updateInGame(float dt) {
 
     std::uint16_t buttons = 0;
     if (jumpDown) buttons |= ButtonJump;
+    if (autoBhop_) buttons |= ButtonAutoBhop;
     if (primaryDown) buttons |= ButtonFire;
     if (altDown) buttons |= ButtonAltFire;
     if (reloadDown) buttons |= ButtonReload;
@@ -449,7 +450,10 @@ void GameClient::updateInGame(float dt) {
         localInput.jump = jumpDown;
         localInput.duck = duckDown;
         localInput.autoGroundStrafe = developerMode() && autoGroundStrafe_;
-        simulateMovement(predictedMovement_, localInput, dt, map_);
+        MovementConfig movementConfig{};
+        movementConfig.autoBunnyHop = autoBhop_;
+        movementConfig.legacyGroundStrafe = localInput.autoGroundStrafe;
+        simulateMovement(predictedMovement_, localInput, dt, map_, movementConfig);
     } else if (!matchRunning) {
         predictedMovement_.velocity = glm::vec3(0.0f);
     }
@@ -593,6 +597,7 @@ void GameClient::render() {
         renderer_.drawWorld(map_);
         renderer_.drawPlayers(renderSnapshot_, network_.localPlayerId(), thirdPerson_ && developerMode());
         renderer_.drawEffects(effects_);
+        renderer_.finish3D();
         if (screen_ == Screen::InGame && !overview) {
             if (!thirdPerson_ || !developerMode()) {
                 renderer_.drawViewWeapon(selectedWeapon_, weaponController_.playback(glfwGetTime()), leftHand_);
@@ -678,7 +683,7 @@ void GameClient::render() {
 
     switch (screen_) {
         case Screen::MainMenu: {
-            switch (menu_.renderMainMenu()) {
+            switch (menu_.renderMainMenu(nickname_.data())) {
                 case MainMenuAction::Servers: serverBrowser_.refresh(); screen_ = Screen::Servers; break;
                 case MainMenuAction::Settings: openSettings(false); break;
                 case MainMenuAction::Quit: running_ = false; break;
@@ -687,6 +692,10 @@ void GameClient::render() {
             break;
         }
         case Screen::Servers: {
+            const auto navigation = menu_.renderMainMenu(nickname_.data(), 1);
+            if (navigation == MainMenuAction::Quit) { running_ = false; break; }
+            if (navigation == MainMenuAction::Home) { network_.disconnect(); screen_ = Screen::MainMenu; break; }
+            if (navigation == MainMenuAction::Settings) { openSettings(false); break; }
             const auto action = menu_.renderServers(
                 nickname_.data(), nickname_.size(), serverAddress_.data(), serverAddress_.size(),
                 serverBrowser_.entries());
@@ -699,6 +708,12 @@ void GameClient::render() {
             break;
         }
         case Screen::Settings: {
+            if (!settingsFromPause_) {
+                const auto navigation = menu_.renderMainMenu(nickname_.data(), 4);
+                if (navigation == MainMenuAction::Quit) { running_ = false; break; }
+                if (navigation == MainMenuAction::Home) { screen_ = Screen::MainMenu; break; }
+                if (navigation == MainMenuAction::Servers) { serverBrowser_.refresh(); screen_ = Screen::Servers; break; }
+            }
             const bool oldRawMouse = rawMouse_;
             const bool oldVsync = vsync_;
             const float oldVolume = masterVolume_;

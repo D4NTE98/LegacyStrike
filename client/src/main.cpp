@@ -22,7 +22,11 @@
 #include <enet/enet.h>
 #include <iostream>
 
-int main() {
+#ifdef _WIN32
+#include <windows.h>
+#endif
+
+static int runClient() {
     if (enet_initialize() != 0) {
         std::cerr << "Failed to initialize ENet.\n";
         return 1;
@@ -39,3 +43,13 @@ int main() {
     enet_deinitialize();
     return 0;
 }
+
+#ifdef _WIN32
+int WINAPI WinMain(HINSTANCE, HINSTANCE, LPSTR, int) {
+    return runClient();
+}
+#else
+int main() {
+    return runClient();
+}
+#endif

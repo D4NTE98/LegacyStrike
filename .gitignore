@@ -67,3 +67,8 @@ vcpkg_installed/
 # test output & cache
 Testing/
 .cache/
+
+# Private server database credentials
+server.mysql.ini
+
+server_mysql.ini

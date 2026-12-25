@@ -26,8 +26,61 @@
 #include <algorithm>
 #include <cstdint>
 #include <cstdio>
+#include <filesystem>
+#include <unordered_map>
+#include <GLFW/glfw3.h>
+#define NANOSVG_IMPLEMENTATION
+#include <nanosvg.h>
+#define NANOSVGRAST_IMPLEMENTATION
+#include <nanosvgrast.h>
 
 namespace LegacyStrike {
+namespace {
+
+struct RankArtwork {
+    GLuint texture{};
+    float aspect{1.0f};
+};
+
+RankArtwork rankArtwork(const std::string& relative) {
+    static std::unordered_map<std::string, RankArtwork> cache;
+    if (const auto it = cache.find(relative); it != cache.end()) return it->second;
+    const auto path = assetPath(relative);
+    auto* image = nsvgParseFromFile(path.c_str(), "px", 96.0f);
+    if (!image) return cache.emplace(relative, RankArtwork{}).first->second;
+    RankArtwork result{};
+    if (image->width > 0 && image->height > 0) {
+        const float scale = 192.0f / (std::max)(image->width, image->height);
+        const int width = (std::max)(1, static_cast<int>(image->width * scale + 0.5f));
+        const int height = (std::max)(1, static_cast<int>(image->height * scale + 0.5f));
+        std::vector<unsigned char> pixels(width * height * 4);
+        if (auto* raster = nsvgCreateRasterizer()) {
+            nsvgRasterize(raster, image, 0, 0, scale, pixels.data(), width, height, width * 4);
+            nsvgDeleteRasterizer(raster);
+            GLint previous = 0;
+            glGetIntegerv(GL_TEXTURE_BINDING_2D, &previous);
+            glGenTextures(1, &result.texture);
+            glBindTexture(GL_TEXTURE_2D, result.texture);
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+            glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, width, height, 0, GL_RGBA, GL_UNSIGNED_BYTE, pixels.data());
+            glBindTexture(GL_TEXTURE_2D, static_cast<GLuint>(previous));
+            result.aspect = static_cast<float>(width) / height;
+        }
+    }
+    nsvgDelete(image);
+    return cache.emplace(relative, result).first->second;
+}
+
+void drawRank(const std::string& path, float maxWidth, float maxHeight) {
+    const auto art = rankArtwork(path);
+    if (!art.texture) return;
+    const float width = (std::min)(maxWidth, maxHeight * art.aspect);
+    ImGui::Image((ImTextureID)(intptr_t)art.texture, ImVec2(width, width / art.aspect));
+}
+
+}
+
 
 bool MenuController::classicMenuItem(const char* label, float width) {
     const ImVec2 pos = ImGui::GetCursorScreenPos();
@@ -53,37 +106,112 @@ bool MenuController::classicDialogButton(const char* label, const ImVec2& size) 
     return result;
 }
 
-MainMenuAction MenuController::renderMainMenu() {
+MainMenuAction MenuController::renderMainMenu(const char* nickname, int activePage) {
     MainMenuAction action = MainMenuAction::None;
-    ImGuiIO& io = ImGui::GetIO();
+    if(activePage >= 0) mainTab_ = activePage;
+    const auto size = ImGui::GetIO().DisplaySize;
     ImGui::SetNextWindowPos(ImVec2(0, 0));
-    ImGui::SetNextWindowSize(io.DisplaySize);
-    ImGui::SetNextWindowBgAlpha(0.0f);
-    ImGui::Begin("##legacy_main", nullptr,
-        ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoResize |
-        ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoBringToFrontOnFocus);
-
-    const float blockY = (std::max)(40.0f, io.DisplaySize.y - 285.0f);
-    ImGui::SetCursorPos(ImVec2(46.0f, blockY));
-    ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(0.84f, 0.78f, 0.56f, 1.0f));
-    ImGui::SetWindowFontScale(1.70f);
+    ImGui::SetNextWindowSize(size);
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(0, 0));
+    ImGui::PushStyleColor(ImGuiCol_WindowBg, ImVec4(.17f,.19f,.13f,1));
+    ImGui::PushStyleColor(ImGuiCol_ChildBg, ImVec4(.17f,.19f,.13f,.94f));
+    ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(.27f,.30f,.21f,1));
+    ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(.39f,.42f,.29f,1));
+    ImGui::PushStyleColor(ImGuiCol_Border, ImVec4(.48f,.50f,.35f,.65f));
+    ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(.91f,.89f,.78f,1));
+    ImGui::Begin("##legacy_main", nullptr, ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove |
+        ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoScrollbar);
+    auto* draw = ImGui::GetWindowDrawList();
+    draw->AddRectFilledMultiColor(ImVec2(0,0), size, IM_COL32(91,99,66,255),
+        IM_COL32(62,70,47,255), IM_COL32(19,23,15,255), IM_COL32(35,42,26,255));
+    const char* tabs[] = {"HOME","PLAY","INVENTORY","PROFILE","OPTIONS","EXIT"};
+    const float navWidth = (size.x - 5.0f * ImGui::GetStyle().ItemSpacing.x) / 6.0f;
+    for (int i=0;i<6;++i) {
+        if(i) ImGui::SameLine();
+        ImGui::PushStyleColor(ImGuiCol_Button, i==mainTab_ ? ImVec4(.39f,.43f,.27f,1) : ImVec4(.20f,.23f,.16f,1));
+        if(ImGui::Button(tabs[i],ImVec2(navWidth,48))) {
+            if(i==1) { mainTab_=1; action=MainMenuAction::Servers; }
+            else if(i==4) { mainTab_=4; action=MainMenuAction::Settings; }
+            else if(i==5) action=MainMenuAction::Quit;
+            else { mainTab_=i; if(activePage>=0) action=MainMenuAction::Home; }
+        }
+        ImGui::PopStyleColor();
+    }
+    const float margin = (std::max)(16.0f,size.x*.09f);
+    const float width = size.x-2*margin;
+    ImGui::SetCursorPos(ImVec2(margin,75));
+    ImGui::SetWindowFontScale(1.3f);
     ImGui::TextUnformatted("LEGACYSTRIKE");
     ImGui::SetWindowFontScale(1.0f);
-    ImGui::PopStyleColor();
-    ImGui::SetCursorPosX(48.0f);
-    ImGui::TextColored(ImVec4(0.48f, 0.49f, 0.42f, 1.0f), "classic tactical multiplayer");
-    ImGui::Dummy(ImVec2(0.0f, 8.0f));
-
-    ImGui::SetCursorPosX(48.0f);
-    if (classicMenuItem("GRAJ / SERWERY")) action = MainMenuAction::Servers;
-    ImGui::SetCursorPosX(48.0f);
-    if (classicMenuItem("USTAWIENIA")) action = MainMenuAction::Settings;
-    ImGui::SetCursorPosX(48.0f);
-    if (classicMenuItem("WYJSCIE")) action = MainMenuAction::Quit;
-
-    ImGui::SetCursorPos(ImVec2(48.0f, io.DisplaySize.y - 30.0f));
-    ImGui::TextColored(ImVec4(0.36f, 0.37f, 0.32f, 1.0f), "LegacyStrike 0.4.0  |  open source prototype");
+    if(activePage>=0) {
+        ImGui::End(); ImGui::PopStyleColor(6); ImGui::PopStyleVar(); return action;
+    }
+    ImGui::SetCursorPos(ImVec2(margin,120));
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding,ImVec2(16,16));
+    const float height=(std::max)(160.0f,size.y-160);
+    const float sidebar=width*.30f;
+    ImGui::BeginChild("##profile_side",ImVec2(sidebar,height),true,ImGuiWindowFlags_AlwaysUseWindowPadding);
+    ImGui::TextColored(ImVec4(.91f,.72f,.32f,1),"PLAYER PROFILE");
+    ImGui::Separator();
+    ImGui::SetWindowFontScale(1.2f);
+    ImGui::TextUnformatted(nickname && *nickname ? nickname : "Player");
+    ImGui::SetWindowFontScale(1.0f);
+    ImGui::Spacing();
+    drawRank("ui/ranks/1.svg", 48, 48);
+    ImGui::TextUnformatted("Recruit | Level 1");
+    ImGui::ProgressBar(0.0f, ImVec2(-1, 10), "");
+    ImGui::TextDisabled("0 / 5000 XP");
+    ImGui::Separator();
+    ImGui::TextDisabled("COMPETITIVE");
+    drawRank("ui/mm_ranks/0.svg", 120, 44);
+    ImGui::TextColored(ImVec4(.87f,.73f,.39f,1),"Unranked");
+    ImGui::Spacing();
+    ImGui::Separator();
+    ImGui::TextUnformatted("QUICK ACCESS");
+    ImGui::TextDisabled("Your weapons and profile");
+    if(ImGui::Button("Open inventory",ImVec2(-1,36))) mainTab_=2;
+    if(ImGui::Button("View profile",ImVec2(-1,36))) mainTab_=3;
+    ImGui::EndChild();
+    ImGui::SameLine();
+    ImGui::BeginChild("##dashboard_body",ImVec2(width-sidebar-ImGui::GetStyle().ItemSpacing.x,height),true,ImGuiWindowFlags_AlwaysUseWindowPadding);
+    if(mainTab_==2) {
+        ImGui::TextUnformatted("INVENTORY");
+        ImGui::Separator();
+        const char* weapons[]={"AK-47","Desert Eagle","Knife"};
+        for(int i=0;i<3;++i) {
+            if(i) ImGui::SameLine();
+            ImGui::PushID(i);
+            if(ImGui::Selectable(weapons[i],inventorySelection_==i,0,ImVec2(ImGui::GetContentRegionAvail().x/(3-i),65))) inventorySelection_=i;
+            ImGui::PopID();
+        }
+        ImGui::Spacing();
+        ImGui::Text("%s | Default",weapons[inventorySelection_]);
+        ImGui::TextDisabled("Original model");
+        ImGui::TextWrapped("Custom skin support is planned. Default weapons are currently available.");
+    } else if(mainTab_==3) {
+        ImGui::TextUnformatted("PROFILE / RANK");
+        ImGui::Separator();
+        ImGui::Text("Nickname: %s",nickname && *nickname ? nickname : "Player");
+        ImGui::TextUnformatted("Competitive rank: Unranked");
+        ImGui::TextDisabled("Online statistics and rank progression are not connected.");
+    } else {
+        ImGui::TextColored(ImVec4(.91f,.72f,.32f,1),"WELCOME TO LEGACYSTRIKE");
+        ImGui::Separator();
+        ImGui::SetWindowFontScale(1.35f);
+        ImGui::TextUnformatted("CLASSIC TACTICAL MULTIPLAYER");
+        ImGui::SetWindowFontScale(1.0f);
+        ImGui::TextWrapped("Explore Dust II, join a server and play with the classic weapon loadout.");
+        if(ImGui::Button("PLAY / SERVER BROWSER",ImVec2(-1,56))) action=MainMenuAction::Servers;
+        ImGui::Spacing();
+        ImGui::Separator();
+        ImGui::TextUnformatted("DEVELOPMENT UPDATE");
+        ImGui::TextWrapped("Graphics and materials: HDR lighting, cascaded shadows and improved texture loading.");
+    }
+    ImGui::EndChild();
+    ImGui::PopStyleVar();
     ImGui::End();
+    ImGui::PopStyleColor(6);
+    ImGui::PopStyleVar();
     return action;
 }
 
@@ -96,7 +224,8 @@ ServerMenuAction MenuController::renderServers(
     ServerMenuAction action = ServerMenuAction::None;
     ImGuiIO& io = ImGui::GetIO();
     ImGui::SetNextWindowPos(ImVec2(io.DisplaySize.x * 0.5f, io.DisplaySize.y * 0.5f), ImGuiCond_Always, ImVec2(0.5f, 0.5f));
-    ImGui::SetNextWindowSize(ImVec2(1020.0f, 610.0f));
+    ImGui::SetNextWindowPos(ImVec2(io.DisplaySize.x*.09f,120));
+    ImGui::SetNextWindowSize(ImVec2(io.DisplaySize.x*.82f,(std::max)(160.0f,io.DisplaySize.y-160)));
     ImGui::PushStyleVar(ImGuiStyleVar_WindowRounding, 0.0f);
     ImGui::PushStyleColor(ImGuiCol_WindowBg, ImVec4(0.105f, 0.11f, 0.085f, 0.985f));
     ImGui::PushStyleColor(ImGuiCol_Border, ImVec4(0.47f, 0.48f, 0.37f, 1.0f));
@@ -107,7 +236,7 @@ ServerMenuAction MenuController::renderServers(
     ImGui::SetWindowFontScale(1.0f);
     ImGui::Separator();
 
-    if (ImGui::BeginTable("##server_table", 5, ImGuiTableFlags_RowBg | ImGuiTableFlags_BordersInnerH | ImGuiTableFlags_SizingStretchProp, ImVec2(0, 365))) {
+    if (ImGui::BeginTable("##server_table", 5, ImGuiTableFlags_RowBg | ImGuiTableFlags_BordersInnerH | ImGuiTableFlags_SizingStretchProp, ImVec2(0, (std::max)(90.0f,io.DisplaySize.y-345)))) {
         ImGui::TableSetupColumn("NAZWA SERWERA", ImGuiTableColumnFlags_WidthStretch, 2.6f);
         ImGui::TableSetupColumn("GRACZE", ImGuiTableColumnFlags_WidthFixed, 95.0f);
         ImGui::TableSetupColumn("PING", ImGuiTableColumnFlags_WidthFixed, 75.0f);
@@ -152,7 +281,8 @@ SettingsMenuAction MenuController::renderSettings(MenuSettingsBinding b) {
     SettingsMenuAction action = SettingsMenuAction::None;
     ImGuiIO& io = ImGui::GetIO();
     ImGui::SetNextWindowPos(ImVec2(io.DisplaySize.x * 0.5f, io.DisplaySize.y * 0.5f), ImGuiCond_Always, ImVec2(0.5f, 0.5f));
-    ImGui::SetNextWindowSize(ImVec2(690.0f, 485.0f));
+    ImGui::SetNextWindowPos(ImVec2(io.DisplaySize.x*.09f,120));
+    ImGui::SetNextWindowSize(ImVec2(io.DisplaySize.x*.82f,(std::max)(160.0f,io.DisplaySize.y-160)));
     ImGui::PushStyleVar(ImGuiStyleVar_WindowRounding, 0.0f);
     ImGui::PushStyleColor(ImGuiCol_WindowBg, ImVec4(0.105f, 0.11f, 0.085f, 0.985f));
     ImGui::PushStyleColor(ImGuiCol_Border, ImVec4(0.47f, 0.48f, 0.37f, 1.0f));
@@ -170,7 +300,7 @@ SettingsMenuAction MenuController::renderSettings(MenuSettingsBinding b) {
     }
 
     ImGui::Dummy(ImVec2(0, 8));
-    ImGui::BeginChild("##option_body", ImVec2(0, 335), true);
+    ImGui::BeginChild("##option_body", ImVec2(0, (std::max)(90.0f,io.DisplaySize.y-310)), true);
     if (settingsTab_ == 0) {
         ImGui::TextUnformatted("Nazwa gracza");
         ImGui::SetNextItemWidth(310);
@@ -259,7 +389,19 @@ PauseMenuAction MenuController::renderPauseMenu() {
 }
 
 void MenuController::applyStyle() {
-    ImGui::GetIO().FontGlobalScale = 1.75f;
+    auto& io = ImGui::GetIO();
+    ImFont* font = nullptr;
+#ifdef _WIN32
+    font = io.Fonts->AddFontFromFileTTF("C:/Windows/Fonts/tahoma.ttf", 17.0f);
+#endif
+    for (const char* name : {"ui/fonts/Poppins-Regular.ttf", "fonts/Poppins-Regular.ttf", "ui/fonts/Exo2-Regular.ttf"}) {
+        const auto path = assetPath(name);
+        if (std::filesystem::exists(path)) {
+            if (auto* custom = io.Fonts->AddFontFromFileTTF(path.c_str(), 17.0f)) { font = custom; break; }
+        }
+    }
+    if (font) io.FontDefault = font;
+    io.FontGlobalScale = font ? 1.0f : 1.35f;
     ImGuiStyle& style = ImGui::GetStyle();
     style.WindowRounding = 0.0f;
     style.ChildRounding = 0.0f;

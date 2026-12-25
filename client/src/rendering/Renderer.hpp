@@ -40,6 +40,7 @@ public:
 
     bool loadGameModels();
     void begin3D(int width, int height, float fov, const glm::vec3& cameraPosition, float yaw, float pitch);
+    void finish3D();
     void drawWorld(const Map& map);
     void drawPlayers(const ServerSnapshotPacket& snapshot, std::uint32_t localPlayerId, bool includeLocalPlayer) const;
     void drawEffects(const EffectsSystem& effects) const;

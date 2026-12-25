@@ -130,7 +130,7 @@ private:
     bool teamChatLatch_{false};
     bool globalChatLatch_{false};
     bool consoleToggleLatch_{false};
-    bool debugEnabled_{true};
+    bool debugEnabled_{false};
     bool autoBhop_{true};
     bool jumpLatch_{false};
     bool flashlight_{false};
