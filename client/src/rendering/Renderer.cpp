@@ -129,6 +129,15 @@ varying vec3 worldPosition;
 varying vec3 position;
 varying vec3 normal;
 varying vec3 sun;
+float pcf(sampler2D tex, mat4 matrix, float bias) {
+    vec4 clip=matrix*vec4(worldPosition,1.0);
+    vec3 p=clip.xyz/clip.w*0.5+0.5;
+    if(p.x<0.002||p.x>0.998||p.y<0.002||p.y>0.998||p.z<0.0||p.z>1.0) return 1.0;
+    float sum=0.0;
+    for(int x=-1;x<=1;++x) for(int y=-1;y<=1;++y)
+        sum+=p.z-bias<=texture2D(tex,p.xy+vec2(float(x),float(y))*shadowTexel).r?1.0:0.0;
+    return sum/9.0;
+}
 void main() {
     vec3 base = pow(max(texture2D(albedo, gl_TexCoord[0].xy).rgb * gl_Color.rgb, vec3(0.0)), vec3(2.2));
     vec3 N = normalize(normal);
@@ -443,6 +452,110 @@ struct WorldGeometry {
 };
 
 WorldGeometry worldGeometry;
+
+struct CascadedShadows {
+    static constexpr int resolution=2048;
+    GLuint fbo=0, textures[3]{};
+    glm::mat4 matrices[3]{};
+    HdrTarget::Bind bind=nullptr;
+    HdrTarget::Delete release=nullptr;
+    bool ready=false, attempted=false;
+
+    bool init(){
+        if(attempted) return ready;
+        attempted=true;
+        auto gen=WorldLighting::proc<HdrTarget::Generate>("glGenFramebuffers");
+        bind=WorldLighting::proc<HdrTarget::Bind>("glBindFramebuffer");
+        release=WorldLighting::proc<HdrTarget::Delete>("glDeleteFramebuffers");
+        auto attach=WorldLighting::proc<HdrTarget::Attach>("glFramebufferTexture2D");
+        auto check=WorldLighting::proc<HdrTarget::Check>("glCheckFramebufferStatus");
+        if(!gen||!bind||!release||!attach||!check) return false;
+        gen(1,&fbo); if(!fbo)return false;
+        glGenTextures(3,textures);
+        bind(0x8D40,fbo);
+        glDrawBuffer(GL_NONE);glReadBuffer(GL_NONE);
+        ready=true;
+        for(auto tex:textures){
+            glBindTexture(GL_TEXTURE_2D,tex);
+            glTexImage2D(GL_TEXTURE_2D,0,0x81A6,resolution,resolution,0,GL_DEPTH_COMPONENT,GL_UNSIGNED_INT,nullptr);
+            glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MIN_FILTER,GL_NEAREST);
+            glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MAG_FILTER,GL_NEAREST);
+            glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_WRAP_S,0x812F);
+            glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_WRAP_T,0x812F);
+            attach(0x8D40,0x8D00,GL_TEXTURE_2D,tex,0);
+            ready=ready&&check(0x8D40)==0x8CD5;
+        }
+        bind(0x8D40,hdrActive?hdrTarget.fbo:0);
+        glBindTexture(GL_TEXTURE_2D,0);
+        return ready;
+    }
+
+    bool render(const glm::vec3& camera, GLuint list){
+        if(!init())return false;
+        auto attach=WorldLighting::proc<HdrTarget::Attach>("glFramebufferTexture2D");
+        glPushAttrib(GL_VIEWPORT_BIT|GL_ENABLE_BIT|GL_DEPTH_BUFFER_BIT|GL_COLOR_BUFFER_BIT|GL_POLYGON_BIT|GL_TEXTURE_BIT);
+        bind(0x8D40,fbo);
+        glViewport(0,0,resolution,resolution);
+        glEnable(GL_DEPTH_TEST);glDepthMask(GL_TRUE);glDepthFunc(GL_LEQUAL);
+        glDisable(GL_BLEND);glDisable(GL_CULL_FACE);
+        glColorMask(GL_FALSE,GL_FALSE,GL_FALSE,GL_FALSE);
+        glEnable(GL_POLYGON_OFFSET_FILL);glPolygonOffset(1.5f,2.0f);
+        glMatrixMode(GL_PROJECTION);glPushMatrix();
+        glMatrixMode(GL_MODELVIEW);glPushMatrix();
+        const glm::vec3 sun=glm::normalize(glm::vec3(-0.42f,0.64f,-0.58f));
+        const float radii[]={24.0f,60.0f,130.0f};
+        for(int i=0;i<3;++i){
+            const float radius=radii[i];
+            auto view=glm::lookAt(camera+sun*180.0f,camera,glm::vec3(0,1,0));
+            auto projection=glm::ortho(-radius,radius,-radius,radius,0.1f,360.0f);
+            matrices[i]=projection*view;
+            attach(0x8D40,0x8D00,GL_TEXTURE_2D,textures[i],0);
+            glClear(GL_DEPTH_BUFFER_BIT);
+            glMatrixMode(GL_PROJECTION);glLoadMatrixf(glm::value_ptr(projection));
+            glMatrixMode(GL_MODELVIEW);glLoadMatrixf(glm::value_ptr(view));
+            if(worldGeometry.buffer)worldGeometry.draw();else if(list)glCallList(list);
+        }
+        glMatrixMode(GL_MODELVIEW);glPopMatrix();
+        glMatrixMode(GL_PROJECTION);glPopMatrix();glMatrixMode(GL_MODELVIEW);
+        bind(0x8D40,hdrActive?hdrTarget.fbo:0);
+        glPopAttrib();
+        return true;
+    }
+
+    void uniforms(GLuint program,bool enabled){
+        using Active=void (APIENTRY*)(GLenum);
+        using Location=GLint (APIENTRY*)(GLuint,const char*);
+        using Int=void (APIENTRY*)(GLint,GLint);
+        using Float=void (APIENTRY*)(GLint,GLfloat);
+        using Matrix=void (APIENTRY*)(GLint,GLsizei,GLboolean,const GLfloat*);
+        auto active=WorldLighting::proc<Active>("glActiveTexture");
+        auto loc=WorldLighting::proc<Location>("glGetUniformLocation");
+        auto integer=WorldLighting::proc<Int>("glUniform1i");
+        auto scalar=WorldLighting::proc<Float>("glUniform1f");
+        auto matrix=WorldLighting::proc<Matrix>("glUniformMatrix4fv");
+        if(!active||!loc||!integer||!scalar||!matrix)return;
+        integer(loc(program,"shadowsEnabled"),enabled?1:0);
+        if(!enabled)return;
+        const char* samplers[]={"shadow0","shadow1","shadow2"};
+        const char* transforms[]={"light0","light1","light2"};
+        for(int i=0;i<3;++i){
+            active(0x84C1+i);glBindTexture(GL_TEXTURE_2D,textures[i]);
+            integer(loc(program,samplers[i]),i+1);
+            matrix(loc(program,transforms[i]),1,GL_FALSE,glm::value_ptr(matrices[i]));
+        }
+        scalar(loc(program,"shadowTexel"),1.0f/resolution);
+        active(0x84C0);
+    }
+
+    void shutdown(){
+        if(fbo&&release)release(1,&fbo);
+        glDeleteTextures(3,textures);
+        fbo=0;for(auto& tex:textures)tex=0;
+        ready=attempted=false;
+    }
+};
+
+CascadedShadows cascadedShadows;
 
 void configureWorldTexture() {
     using GenerateMipmap = void (APIENTRY*)(GLenum);
@@ -762,7 +875,9 @@ void Renderer::drawWorld(const Map& map) {
         glColor3f(1.0f, 1.0f, 1.0f);
         if (worldDisplayList_ != 0u || worldGeometry.buffer != 0u) {
             if (worldLighting.program) {
+                const bool shadows = cascadedShadows.render(cameraPosition_, worldDisplayList_);
                 worldLighting.use(worldLighting.program);
+                cascadedShadows.uniforms(worldLighting.program, shadows);
                 using Location = GLint (APIENTRY*)(GLuint,const char*);
                 using Uniform = void (APIENTRY*)(GLint,GLint);
                 auto location=WorldLighting::proc<Location>("glGetUniformLocation");
@@ -1111,6 +1226,7 @@ void Renderer::clearMapTextures() {
 }
 
 void Renderer::shutdown() {
+    cascadedShadows.shutdown();
     hdrTarget.shutdown();
     worldLighting.shutdown();
     clearWorldDisplayList();
