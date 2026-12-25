@@ -724,7 +724,7 @@ void Renderer::drawMdl(const GoldSrcMdl& model, const std::vector<unsigned int>&
     if (pose.empty()) return;
 
     glDisable(GL_CULL_FACE);
-    glColor3f(1.0f, 1.0f, 1.0f);
+    GLfloat modelTint[4]; glGetFloatv(GL_CURRENT_COLOR, modelTint);
     for (const auto& mesh : model.meshes()) {
         bool textured = mesh.textureIndex >= 0
             && static_cast<std::size_t>(mesh.textureIndex) < textureIds.size()
@@ -735,11 +735,12 @@ void Renderer::drawMdl(const GoldSrcMdl& model, const std::vector<unsigned int>&
         }
 
         if (textured) {
+            glColor4fv(modelTint);
             glEnable(GL_TEXTURE_2D);
             glBindTexture(GL_TEXTURE_2D, textureIds[static_cast<std::size_t>(mesh.textureIndex)]);
         } else {
             glDisable(GL_TEXTURE_2D);
-            glColor3f(0.72f, 0.72f, 0.72f);
+            glColor3f(0.72f*modelTint[0], 0.72f*modelTint[1], 0.72f*modelTint[2]);
         }
         if (masked) {
             glEnable(GL_ALPHA_TEST);
@@ -1018,7 +1019,8 @@ void Renderer::drawPlayers(const ServerSnapshotPacket& snapshot, std::uint32_t l
             glTranslatef(pos.x, pos.y + (36.0f / 32.0f) * (crouchFallback ? 0.73f : 1.0f), pos.z);
             if (crouchFallback) glScalef(1.0f, 0.73f, 1.0f);
             glRotatef(-player.yaw, 0.0f, 1.0f, 0.0f);
-            drawMdl(model, textures, sequence, now, 1.0f / 32.0f);
+            glColor3f(0.48f, 0.48f, 0.48f);
+            drawMdl(model, textures, sequence, now * (horizontalSpeed > 0.18f ? glm::clamp(horizontalSpeed / 4.0f, 0.55f, 1.35f) : 1.0f), 1.0f / 32.0f);
             glPopMatrix();
         } else {
             const glm::vec3 teamColor = player.team == 1 ? glm::vec3(0.62f, 0.54f, 0.36f) : glm::vec3(0.34f, 0.47f, 0.57f);

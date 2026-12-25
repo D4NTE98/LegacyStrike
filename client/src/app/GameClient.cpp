@@ -539,13 +539,20 @@ void GameClient::handleNetworkMessages(double now) {
         const bool localActor = event.actorId == network_.localPlayerId();
 
         switch (eventType) {
-            case GameEventType::WeaponFire:
+            case GameEventType::WeaponFire: {
+                static double nextRemoteShotSound = 0.0;
+                if (!localActor) {
+                    const double audioNow = glfwGetTime();
+                    if (glm::length(position-predictedMovement_.position)>24.0f || audioNow<nextRemoteShotSound) break;
+                    nextRemoteShotSound=audioNow+0.12;
+                }
                 if (!localActor && weapon == WeaponId::Deagle) {
                     sound_.play("sounds/deagle-1.wav");
                 } else if (!localActor && weapon == WeaponId::AK47) {
                     sound_.play((event.serial & 1u) ? "sounds/ak47-1.wav" : "sounds/ak47-2.wav");
                 }
                 break;
+            }
             case GameEventType::ReloadStart:
                 if (!localActor && weapon == WeaponId::AK47) sound_.play("sounds/ak47_clipout.wav");
                 break;
