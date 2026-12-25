@@ -419,6 +419,13 @@ SettingsMenuAction MenuController::renderSettings(MenuSettingsBinding b) {
     } else if (settingsTab_ == 4) {
         ImGui::TextUnformatted("Wideo");
         ImGui::Checkbox("Synchronizacja pionowa (VSync)", b.vsync);
+        ImGui::Separator();
+        if(b.ssao) ImGui::Checkbox("SSAO", b.ssao);
+        if(b.bloom) ImGui::Checkbox("Bloom", b.bloom);
+        if(b.fxaa) ImGui::Checkbox("FXAA", b.fxaa);
+        if(b.shadows) ImGui::Checkbox("Dynamic sun shadows", b.shadows);
+        if(b.damageFeedback) ImGui::Checkbox("Damage feedback", b.damageFeedback);
+        if(b.landingShake) ImGui::Checkbox("Landing camera shake", b.landingShake);
         ImGui::Text("FOV: 85 (stale)");
         ImGui::Text("Rozdzielczosc okna: dynamiczna");
         ImGui::Separator();
