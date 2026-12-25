@@ -367,23 +367,24 @@ void GameClient::updateInGame(float dt) {
         if (glfwGetKey(window_, GLFW_KEY_A) == GLFW_PRESS) right -= 1.0f;
     }
 
-    WeaponId requestedWeapon = selectedWeapon_;
-    if (controlsEnabled && glfwGetKey(window_, GLFW_KEY_1) == GLFW_PRESS) requestedWeapon = WeaponId::AK47;
-    if (controlsEnabled && glfwGetKey(window_, GLFW_KEY_2) == GLFW_PRESS) requestedWeapon = WeaponId::Deagle;
-    if (controlsEnabled && glfwGetKey(window_, GLFW_KEY_3) == GLFW_PRESS) requestedWeapon = WeaponId::Knife;
+    const auto* equipped = localSnapshot();
+    WeaponId requestedWeapon = equipped ? static_cast<WeaponId>(equipped->weapon) : selectedWeapon_;
+    if (controlsEnabled && equipped && (equipped->ownedWeapons & 4u) && glfwGetKey(window_, GLFW_KEY_1) == GLFW_PRESS) requestedWeapon = WeaponId::AK47;
+    if (controlsEnabled && equipped && (equipped->ownedWeapons & 2u) && glfwGetKey(window_, GLFW_KEY_2) == GLFW_PRESS) requestedWeapon = WeaponId::Deagle;
+    if (controlsEnabled && equipped && (equipped->ownedWeapons & 1u) && glfwGetKey(window_, GLFW_KEY_3) == GLFW_PRESS) requestedWeapon = WeaponId::Knife;
     if (requestedWeapon != selectedWeapon_) {
         const WeaponId previousWeapon = selectedWeapon_;
-        selectedWeapon_ = requestedWeapon;
-        weaponController_.switchWeapon(previousWeapon, selectedWeapon_, now, renderer_, sound_);
+        selectedWeapon_ = equipped ? static_cast<WeaponId>(equipped->weapon) : requestedWeapon;
+        if (previousWeapon != selectedWeapon_) weaponController_.switchWeapon(previousWeapon, selectedWeapon_, now, renderer_, sound_);
     }
 
     const bool jumpPhysical = controlsEnabled && glfwGetKey(window_, GLFW_KEY_SPACE) == GLFW_PRESS;
     const bool jumpDown = autoBhop_ ? jumpPhysical : (jumpPhysical && !jumpLatch_);
     jumpLatch_ = jumpPhysical;
     const bool duckDown = controlsEnabled && glfwGetKey(window_, GLFW_KEY_LEFT_CONTROL) == GLFW_PRESS;
-    const bool primaryDown = controlsEnabled && glfwGetMouseButton(window_, GLFW_MOUSE_BUTTON_LEFT) == GLFW_PRESS;
+    const bool primaryDown = controlsEnabled && requestedWeapon == selectedWeapon_ && glfwGetMouseButton(window_, GLFW_MOUSE_BUTTON_LEFT) == GLFW_PRESS;
     const bool altDown = controlsEnabled && glfwGetMouseButton(window_, GLFW_MOUSE_BUTTON_RIGHT) == GLFW_PRESS;
-    const bool reloadDown = controlsEnabled && selectedWeapon_ != WeaponId::Knife && glfwGetKey(window_, GLFW_KEY_R) == GLFW_PRESS;
+    const bool reloadDown = controlsEnabled && requestedWeapon == selectedWeapon_ && selectedWeapon_ != WeaponId::Knife && glfwGetKey(window_, GLFW_KEY_R) == GLFW_PRESS;
     scoreboardHeld_ = !chat_.active() && !console_.active() && glfwGetKey(window_, GLFW_KEY_TAB) == GLFW_PRESS;
 
     const auto* authoritative = localSnapshot();
@@ -410,7 +411,7 @@ void GameClient::updateInGame(float dt) {
     packet.yaw = yaw_ + viewPunchYaw_;
     packet.pitch = (std::clamp)(pitch_ + viewPunchPitch_, -89.0f, 89.0f);
     packet.buttons = buttons;
-    packet.weapon = static_cast<std::uint8_t>(selectedWeapon_);
+    packet.weapon = static_cast<std::uint8_t>(requestedWeapon);
     packet.shotSeed = packet.sequence * 747796405u + network_.localPlayerId() * 2891336453u;
 
     
