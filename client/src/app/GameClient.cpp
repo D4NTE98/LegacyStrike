@@ -454,7 +454,13 @@ void GameClient::updateInGame(float dt) {
         MovementConfig movementConfig{};
         movementConfig.autoBunnyHop = autoBhop_;
         movementConfig.legacyGroundStrafe = localInput.autoGroundStrafe;
+        const bool airborne = !predictedMovement_.grounded;
+        const float fallSpeed = -predictedMovement_.velocity.y;
         simulateMovement(predictedMovement_, localInput, dt, map_, movementConfig);
+        if (airborne && predictedMovement_.grounded && fallSpeed > 3.0f) {
+            landingTime_ = glfwGetTime();
+            landingStrength_ = (std::min)(0.075f, fallSpeed * 0.003f);
+        }
     } else if (!matchRunning) {
         predictedMovement_.velocity = glm::vec3(0.0f);
     }
@@ -560,6 +566,14 @@ void GameClient::handleNetworkMessages(double now) {
                 break;
             case GameEventType::BloodImpact:
                 effects_.addBloodImpact(position, normal);
+                if (event.targetId == network_.localPlayerId() && !localActor) {
+                    for (const auto& actor : renderSnapshot_.players) {
+                        if (actor.id != event.actorId) continue;
+                        damageDirection_ = glm::vec3(actor.position.x, actor.position.y, actor.position.z) - predictedMovement_.position;
+                        directionTime_ = now;
+                        break;
+                    }
+                }
                 if (weapon == WeaponId::Knife && localActor) {
                     const int sample = static_cast<int>((event.serial % 4u) + 1u);
                     sound_.play("sounds/knife_hit" + std::to_string(sample) + ".wav");
@@ -591,7 +605,19 @@ void GameClient::render() {
 
     if (screen_ == Screen::InGame || screen_ == Screen::Pause) {
         const bool overview = waitingForSpawn_ || selectedTeam_ == 0;
-        const glm::vec3 camera = overview ? calculateOverviewCameraPosition() : calculateCameraPosition();
+        const double visualNow = glfwGetTime();
+        if (const auto* local = localSnapshot()) {
+            if (!overview && feedbackHealth_ >= 0 && local->health < feedbackHealth_) {
+                damageTime_ = visualNow;
+                damageStrength_ = (std::min)(0.65f, 0.18f + (feedbackHealth_ - local->health) * 0.012f);
+            }
+            feedbackHealth_ = local->health;
+        } else feedbackHealth_ = -1;
+        glm::vec3 camera = overview ? calculateOverviewCameraPosition() : calculateCameraPosition();
+        const float landingAge = static_cast<float>(visualNow - landingTime_);
+        if (!overview && landingShake_ && landingAge >= 0 && landingAge < 0.35f)
+            camera.y -= landingStrength_ * std::sin(landingAge / 0.35f * 3.14159265f);
+        renderer_.setGraphicsEffects(ssao_, bloom_, fxaa_, shadows_);
         const float renderYaw = overview ? 0.0f : yaw_ + viewPunchYaw_;
         const float renderPitch = overview ? -89.0f : (std::clamp)(pitch_ + viewPunchPitch_, -89.0f, 89.0f);
         renderer_.begin3D(width, height, fov_, camera, renderYaw, renderPitch);
@@ -610,6 +636,28 @@ void GameClient::render() {
 
         }
 
+        if (!overview && damageFeedback_) {
+            const float fade = (std::max)(0.0f, 1.0f - static_cast<float>(visualNow - damageTime_) / 0.65f);
+            const ImVec2 screen = ImGui::GetIO().DisplaySize;
+            auto* draw = ImGui::GetBackgroundDrawList();
+            const ImU32 red = IM_COL32(180, 12, 8, static_cast<int>(255 * fade * damageStrength_));
+            const ImU32 clear = IM_COL32(180, 12, 8, 0);
+            const float x = screen.x * 0.15f, y = screen.y * 0.15f;
+            draw->AddRectFilledMultiColor(ImVec2(0,0),ImVec2(screen.x,y),red,red,clear,clear);
+            draw->AddRectFilledMultiColor(ImVec2(0,screen.y-y),screen,clear,clear,red,red);
+            draw->AddRectFilledMultiColor(ImVec2(0,0),ImVec2(x,screen.y),red,clear,clear,red);
+            draw->AddRectFilledMultiColor(ImVec2(screen.x-x,0),screen,clear,red,red,clear);
+            const float df = (std::max)(0.0f,1.0f-static_cast<float>(visualNow-directionTime_)/0.85f);
+            if (df > 0 && glm::length(damageDirection_) > 0.01f) {
+                const auto forward = aimDirection(yaw_,0.0f);
+                const glm::vec3 right(-forward.z,0,forward.x);
+                const float angle = std::atan2(glm::dot(damageDirection_,right),glm::dot(damageDirection_,forward));
+                const ImVec2 center(screen.x*0.5f,screen.y*0.5f);
+                const float radius = (std::min)(screen.x,screen.y)*0.12f;
+                draw->PathArcTo(center,radius,angle-1.5708f-0.24f,angle-1.5708f+0.24f,16);
+                draw->PathStroke(IM_COL32(255,55,35,static_cast<int>(df*230)),0,4.0f);
+            }
+        }
         if (!overview) {
             hud_.renderHud(network_, localSnapshot(), selectedWeapon_);
             radar_.render(mapPreviewTexture_, map_, renderSnapshot_, network_.localPlayerId());
@@ -720,7 +768,7 @@ void GameClient::render() {
             const float oldVolume = masterVolume_;
             const MenuSettingsBinding binding{
                 nickname_.data(), nickname_.size(), &sensitivity_, &reverseMouseY_, &rawMouse_,
-                &masterVolume_, &vsync_, &crosshairSize_, &crosshairColor_.x};
+                &masterVolume_, &vsync_, &crosshairSize_, &crosshairColor_.x, &ssao_, &bloom_, &fxaa_, &shadows_, &damageFeedback_, &landingShake_};
             const auto action = menu_.renderSettings(binding);
             if (oldVolume != masterVolume_) sound_.setVolume(masterVolume_);
             if (oldVsync != vsync_) applyVideoSettings();
