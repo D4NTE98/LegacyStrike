@@ -692,6 +692,10 @@ void GameClient::render() {
             break;
         }
         case Screen::Servers: {
+            const auto navigation = menu_.renderMainMenu(nickname_.data(), 1);
+            if (navigation == MainMenuAction::Quit) { running_ = false; break; }
+            if (navigation == MainMenuAction::Home) { network_.disconnect(); screen_ = Screen::MainMenu; break; }
+            if (navigation == MainMenuAction::Settings) { openSettings(false); break; }
             const auto action = menu_.renderServers(
                 nickname_.data(), nickname_.size(), serverAddress_.data(), serverAddress_.size(),
                 serverBrowser_.entries());
@@ -704,6 +708,12 @@ void GameClient::render() {
             break;
         }
         case Screen::Settings: {
+            if (!settingsFromPause_) {
+                const auto navigation = menu_.renderMainMenu(nickname_.data(), 4);
+                if (navigation == MainMenuAction::Quit) { running_ = false; break; }
+                if (navigation == MainMenuAction::Home) { screen_ = Screen::MainMenu; break; }
+                if (navigation == MainMenuAction::Servers) { serverBrowser_.refresh(); screen_ = Screen::Servers; break; }
+            }
             const bool oldRawMouse = rawMouse_;
             const bool oldVsync = vsync_;
             const float oldVolume = masterVolume_;
