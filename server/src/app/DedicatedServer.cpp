@@ -38,8 +38,8 @@ constexpr double kDeagleReloadTime = 2.16667;
 constexpr double kAk47FireInterval = 0.100;
 constexpr double kAk47ReloadTime = 2.43243;
 constexpr double kAk47DeployTime = 1.0;
-constexpr double kKnifeSlashInterval = 1.18182; 
-constexpr double kKnifeStabInterval = 1.31429; 
+constexpr double kKnifeSlashInterval = 0.4; 
+constexpr double kKnifeStabInterval = 1.0; 
 constexpr double kRespawnDelay = 3.0;
 constexpr int kDeagleBodyDamage = 54;
 constexpr int kDeagleHeadDamage = 160;
@@ -609,7 +609,7 @@ void DedicatedServer::processWeapon(ClientSlot& shooter, double now, std::uint16
         shooter.reloadFinish = 0.0;
         shooter.recoilIndex = 0;
         shooter.nextFireTime = (std::max)(shooter.nextFireTime,
-            now + (shooter.weapon == WeaponId::AK47 ? kAk47DeployTime : 1.0));
+            now + (shooter.weapon == WeaponId::AK47 ? kAk47DeployTime : shooter.weapon == WeaponId::Knife ? 0.35 : 0.45));
         return;
     }
 
@@ -684,8 +684,8 @@ void DedicatedServer::processWeapon(ClientSlot& shooter, double now, std::uint16
         return;
     }
 
-    const bool alt = (pressedButtons & ButtonAltFire) != 0;
-    const bool primary = (pressedButtons & ButtonFire) != 0;
+    const bool alt = (shooter.input.buttons & ButtonAltFire) != 0;
+    const bool primary = (shooter.input.buttons & ButtonFire) != 0;
     if (!alt && !primary) return;
     if (now < shooter.nextFireTime) return;
 
