@@ -43,6 +43,7 @@ struct MovementState {
     float groundStrafeTimer{0.0f};
     int groundStrafeChain{0};
     bool previousDuckInput{false};
+    bool previousJumpInput{false};
 };
 
 struct MovementConfig {
@@ -66,7 +67,8 @@ struct MovementConfig {
 
     
     
-    bool autoBunnyHop{true};
+    bool autoBunnyHop{false};
+    bool legacyGroundStrafe{false};
 };
 
 void simulateMovement(MovementState& state, const MovementInput& input, float dt,

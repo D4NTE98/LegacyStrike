@@ -136,12 +136,13 @@ bool tryHorizontal(MovementState& st, const glm::vec3& delta, const Map& map, co
 
 void move(MovementState& st, float dt, const Map& map, const MovementConfig& c) {
     const glm::vec3 horizontal(st.velocity.x * dt, 0.0f, st.velocity.z * dt);
+    const glm::vec3 start = st.position;
     if (!tryHorizontal(st, horizontal, map, c)) {
         glm::vec3 p = map.tracePlayerMove(
-            st.position, st.position + glm::vec3(horizontal.x, 0.0f, 0.0f));
+            st.position, st.position + glm::vec3(horizontal.x - (st.position.x - start.x), 0.0f, 0.0f));
         st.position = p;
         p = map.tracePlayerMove(
-            st.position, st.position + glm::vec3(0.0f, 0.0f, horizontal.z));
+            st.position, st.position + glm::vec3(0.0f, 0.0f, horizontal.z - (st.position.z - start.z)));
         st.position = p;
     }
 
@@ -174,7 +175,7 @@ void simulateMovement(MovementState& st, const MovementInput& in, float dt,
     bool effectiveDuck = in.duck;
     bool duckTransitionPulse = false;
 
-    if (in.autoGroundStrafe && st.grounded) {
+    if (c.legacyGroundStrafe && in.autoGroundStrafe && st.grounded) {
         st.groundStrafeTimer += dt;
         if (st.groundStrafeTimer >= c.groundStrafeCadence) {
             st.groundStrafeTimer = std::fmod(st.groundStrafeTimer, c.groundStrafeCadence);
@@ -204,16 +205,16 @@ void simulateMovement(MovementState& st, const MovementInput& in, float dt,
     if (st.ducked && st.grounded) wishSpeed *= c.duckSpeedScale;
 
     const bool suppressFriction =
-        st.grounded && (duckTransitionPulse || (st.duckAmount > 0.05f && st.duckAmount < 0.95f));
+        c.legacyGroundStrafe && st.grounded && (duckTransitionPulse || (st.duckAmount > 0.05f && st.duckAmount < 0.95f));
 
     if (st.grounded) {
         friction(st, dt, c, suppressFriction);
         accelerate(st, wishDir, wishSpeed, c.svAccelerate, dt);
-        if (duckTransitionPulse) {
+        if (c.legacyGroundStrafe && duckTransitionPulse) {
             groundStrafeImpulse(st, in, wishDir, wishSpeed, c);
         }
 
-        if (in.jump && c.autoBunnyHop) {
+        if (in.jump && (c.autoBunnyHop || !st.previousJumpInput)) {
             st.velocity.y = c.jumpVelocity;
             st.grounded = false;
         }
@@ -221,6 +222,7 @@ void simulateMovement(MovementState& st, const MovementInput& in, float dt,
         airAccelerate(st, wishDir, wishSpeed, dt, c);
     }
 
+    st.previousJumpInput = in.jump;
     st.velocity.y -= c.svGravity * dt;
     move(st, dt, map, c);
 
