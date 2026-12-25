@@ -1001,12 +1001,13 @@ void Renderer::drawViewWeapon(WeaponId weapon, const ViewModelPlayback& playback
     glMatrixMode(GL_MODELVIEW);
     glPushMatrix();
     glLoadIdentity();
-    if (leftHand) glScalef(-1.0f, 1.0f, 1.0f);
-
     const GoldSrcMdl& model = weapon == WeaponId::Knife ? knifeViewModel_
         : (weapon == WeaponId::AK47 ? ak47ViewModel_ : deagleViewModel_);
     const auto& textures = weapon == WeaponId::Knife ? knifeTextures_
         : (weapon == WeaponId::AK47 ? ak47Textures_ : deagleTextures_);
+    const bool nativeLeftHand = model.loaded() && weapon == WeaponId::AK47;
+    if (leftHand != nativeLeftHand) glScalef(-1.0f, 1.0f, 1.0f);
+
     if (model.loaded()) {
         const int sequence = viewModelSequence(weapon, playback.action);
         drawMdl(model, textures, sequence < 0 ? 0 : sequence, playback.elapsed, 1.0f / 32.0f);
