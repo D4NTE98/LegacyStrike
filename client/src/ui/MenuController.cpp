@@ -26,8 +26,61 @@
 #include <algorithm>
 #include <cstdint>
 #include <cstdio>
+#include <filesystem>
+#include <unordered_map>
+#include <GLFW/glfw3.h>
+#define NANOSVG_IMPLEMENTATION
+#include <nanosvg.h>
+#define NANOSVGRAST_IMPLEMENTATION
+#include <nanosvgrast.h>
 
 namespace LegacyStrike {
+namespace {
+
+struct RankArtwork {
+    GLuint texture{};
+    float aspect{1.0f};
+};
+
+RankArtwork rankArtwork(const std::string& relative) {
+    static std::unordered_map<std::string, RankArtwork> cache;
+    if (const auto it = cache.find(relative); it != cache.end()) return it->second;
+    const auto path = assetPath(relative);
+    auto* image = nsvgParseFromFile(path.c_str(), "px", 96.0f);
+    if (!image) return cache.emplace(relative, RankArtwork{}).first->second;
+    RankArtwork result{};
+    if (image->width > 0 && image->height > 0) {
+        const float scale = 192.0f / (std::max)(image->width, image->height);
+        const int width = (std::max)(1, static_cast<int>(image->width * scale + 0.5f));
+        const int height = (std::max)(1, static_cast<int>(image->height * scale + 0.5f));
+        std::vector<unsigned char> pixels(width * height * 4);
+        if (auto* raster = nsvgCreateRasterizer()) {
+            nsvgRasterize(raster, image, 0, 0, scale, pixels.data(), width, height, width * 4);
+            nsvgDeleteRasterizer(raster);
+            GLint previous = 0;
+            glGetIntegerv(GL_TEXTURE_BINDING_2D, &previous);
+            glGenTextures(1, &result.texture);
+            glBindTexture(GL_TEXTURE_2D, result.texture);
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+            glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, width, height, 0, GL_RGBA, GL_UNSIGNED_BYTE, pixels.data());
+            glBindTexture(GL_TEXTURE_2D, static_cast<GLuint>(previous));
+            result.aspect = static_cast<float>(width) / height;
+        }
+    }
+    nsvgDelete(image);
+    return cache.emplace(relative, result).first->second;
+}
+
+void drawRank(const std::string& path, float maxWidth, float maxHeight) {
+    const auto art = rankArtwork(path);
+    if (!art.texture) return;
+    const float width = (std::min)(maxWidth, maxHeight * art.aspect);
+    ImGui::Image((ImTextureID)(intptr_t)art.texture, ImVec2(width, width / art.aspect));
+}
+
+}
+
 
 bool MenuController::classicMenuItem(const char* label, float width) {
     const ImVec2 pos = ImGui::GetCursorScreenPos();
@@ -100,14 +153,22 @@ MainMenuAction MenuController::renderMainMenu(const char* nickname, int activePa
     ImGui::BeginChild("##profile_side",ImVec2(sidebar,height),true,ImGuiWindowFlags_AlwaysUseWindowPadding);
     ImGui::TextColored(ImVec4(.91f,.72f,.32f,1),"PLAYER PROFILE");
     ImGui::Separator();
+    ImGui::SetWindowFontScale(1.2f);
     ImGui::TextUnformatted(nickname && *nickname ? nickname : "Player");
-    ImGui::TextColored(ImVec4(.87f,.73f,.39f,1),"UNRANKED");
-    ImGui::ProgressBar(0.0f,ImVec2(-1,8),"");
-    ImGui::TextDisabled("Ranked progression unavailable");
+    ImGui::SetWindowFontScale(1.0f);
+    ImGui::Spacing();
+    drawRank("ui/ranks/1.svg", 48, 48);
+    ImGui::TextUnformatted("Recruit | Level 1");
+    ImGui::ProgressBar(0.0f, ImVec2(-1, 10), "");
+    ImGui::TextDisabled("0 / 5000 XP");
+    ImGui::Separator();
+    ImGui::TextDisabled("COMPETITIVE");
+    drawRank("ui/mm_ranks/0.svg", 120, 44);
+    ImGui::TextColored(ImVec4(.87f,.73f,.39f,1),"Unranked");
     ImGui::Spacing();
     ImGui::Separator();
-    ImGui::TextUnformatted("LOADOUT");
-    ImGui::TextUnformatted("AK-47 / Desert Eagle / Knife");
+    ImGui::TextUnformatted("QUICK ACCESS");
+    ImGui::TextDisabled("Your weapons and profile");
     if(ImGui::Button("Open inventory",ImVec2(-1,36))) mainTab_=2;
     if(ImGui::Button("View profile",ImVec2(-1,36))) mainTab_=3;
     ImGui::EndChild();
@@ -333,6 +394,12 @@ void MenuController::applyStyle() {
 #ifdef _WIN32
     font = io.Fonts->AddFontFromFileTTF("C:/Windows/Fonts/tahoma.ttf", 17.0f);
 #endif
+    for (const char* name : {"ui/fonts/Poppins-Regular.ttf", "fonts/Poppins-Regular.ttf", "ui/fonts/Exo2-Regular.ttf"}) {
+        const auto path = assetPath(name);
+        if (std::filesystem::exists(path)) {
+            if (auto* custom = io.Fonts->AddFontFromFileTTF(path.c_str(), 17.0f)) { font = custom; break; }
+        }
+    }
     if (font) io.FontDefault = font;
     io.FontGlobalScale = font ? 1.0f : 1.35f;
     ImGuiStyle& style = ImGui::GetStyle();
