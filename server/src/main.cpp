@@ -19,6 +19,7 @@
 */
 
 #include "app/DedicatedServer.hpp"
+#include "database/Database.hpp"
 #include "LegacyStrike/Map.hpp"
 #include "LegacyStrike/Protocol.hpp"
 
@@ -44,6 +45,9 @@ int main(int argc, char** argv) {
             return 0;
         }
     }
+
+    Database database;
+    if (!database.connect(argv[0])) return 1;
 
     if (enet_initialize() != 0) {
         std::cerr << "Failed to initialize ENet.\n";
