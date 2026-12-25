@@ -141,6 +141,9 @@ if(LEGACYSTRIKE_BUILD_SERVER)
                 GIT_TAG v3.4.5
                 GIT_SHALLOW TRUE
                 GIT_SUBMODULES_RECURSE TRUE)
+            if(CMAKE_VERSION VERSION_GREATER_EQUAL "4.0")
+                set(CMAKE_POLICY_VERSION_MINIMUM 3.5)
+            endif()
             FetchContent_MakeAvailable(mariadb_connector)
             set(MARIADB_INCLUDE_DIR "${mariadb_connector_SOURCE_DIR}/include;${mariadb_connector_BINARY_DIR}/include")
             set(MARIADB_LIBRARY libmariadb)
