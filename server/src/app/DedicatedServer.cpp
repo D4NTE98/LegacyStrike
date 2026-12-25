@@ -335,12 +335,17 @@ void DedicatedServer::handlePacket(ENetPeer* peer, const std::uint8_t* data, std
             else return;
         }
 
+        if (itemType == BuyItemType::Weapon && ((weapon == WeaponId::AK47 && slot->hasAk47) || (weapon == WeaponId::Deagle && slot->hasDeagle))) {
+            sendNotification(peer, NotificationType::Warning, "Weapon already owned. Buy ammunition instead.");
+            return;
+        }
         if (slot->money < price) { sendNotification(peer, NotificationType::Warning, "Not enough money."); return; }
         slot->money -= price;
 
         if (itemType == BuyItemType::Weapon) {
             if (weapon == WeaponId::AK47) { slot->hasAk47 = true; slot->akAmmo = 30; slot->akReserve = 0; }
             if (weapon == WeaponId::Deagle) { slot->hasDeagle = true; slot->deagleAmmo = 7; slot->deagleReserve = 0; }
+            slot->reloadFinish = 0.0;
             slot->weapon = weapon;
             slot->input.weapon = static_cast<std::uint8_t>(weapon);
             slot->ammo = weapon == WeaponId::AK47 ? slot->akAmmo : slot->deagleAmmo;
@@ -1004,7 +1009,14 @@ void DedicatedServer::tickBots(float dt, double now) {
         if (best<22.0f && now>=bot.nextFireTime) {
             glm::vec3 origin=bot.movement.position+glm::vec3(0,1.62f,0), aim=targetPos+glm::vec3(0,1.15f,0)-origin; float dist=glm::length(aim); if(dist>0.001f) aim/=dist;
             RaycastHit wall=map_.raycastWorldDetailed(origin,aim,dist); if(!wall.hit || wall.distance>=dist-0.15f) {
-                bot.nextFireTime=now+0.18; if(bot.ammo<=0) bot.ammo=30; --bot.ammo; broadcastEvent(GameEventType::WeaponFire,WeaponId::AK47,bot.id,0,origin,aim);
+                if (bot.ammo <= 0) {
+                     const int amount = (std::min)(30, bot.reserveAmmo);
+                     bot.ammo = amount;
+                     bot.reserveAmmo -= amount;
+                     bot.nextFireTime = now + kAk47ReloadTime;
+                     continue;
+                 }
+                 bot.nextFireTime=now+0.18; --bot.ammo; broadcastEvent(GameEventType::WeaponFire,WeaponId::AK47,bot.id,0,origin,aim);
                 if (target) { target->health-=18; broadcastEvent(GameEventType::BloodImpact,WeaponId::AK47,bot.id,target->id,target->movement.position+glm::vec3(0,1.1f,0),-aim); if(target->health<=0){ target->health=0; target->alive=false; target->deaths++; target->respawnTime=now+kRespawnDelay; bot.frags++; broadcastEvent(GameEventType::PlayerKilled,WeaponId::AK47,bot.id,target->id,target->movement.position,-aim,EventFlagNone,true); std::cout<<"[kill] "<<bot.name<<" > "<<target->name<<" [ak47]\n"; } }
                 else if (botTarget) { botTarget->health-=18; broadcastEvent(GameEventType::BloodImpact,WeaponId::AK47,bot.id,botTarget->id,botTarget->movement.position+glm::vec3(0,1.1f,0),-aim); if(botTarget->health<=0){ botTarget->health=0; botTarget->alive=false; botTarget->deaths++; botTarget->respawnTime=now+kRespawnDelay; bot.frags++; broadcastEvent(GameEventType::PlayerKilled,WeaponId::AK47,bot.id,botTarget->id,botTarget->movement.position,-aim,EventFlagNone,true); std::cout<<"[kill] "<<bot.name<<" > "<<botTarget->name<<" [ak47]\n"; } }
             }
