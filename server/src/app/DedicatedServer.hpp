@@ -38,7 +38,7 @@ public:
     DedicatedServer() = default;
     ~DedicatedServer();
 
-    bool start(std::uint16_t port, int maxPlayers, const std::string& mapFile);
+    bool start(std::uint16_t port, int maxPlayers, const std::string& mapFile, bool deathmatch = false, int botCount = 0);
     void run();
     void stop();
 
@@ -99,6 +99,8 @@ private:
         int ammo{30};
         int reserveAmmo{90};
         double nextFireTime{};
+        double nextRoamTime{};
+        float roamYaw{};
         double respawnTime{};
     };
 
@@ -145,6 +147,8 @@ private:
     std::array<ClientSlot, kMaxPlayers> clients_{};
     std::array<BotSlot, kMaxPlayers> bots_{};
     bool botsAiEnabled_{true};
+    bool deathmatch_{false};
+    glm::vec3 randomSpawn();
     std::uint32_t nextBotId_{1001};
     Map map_{};
     std::string mapFile_{};
