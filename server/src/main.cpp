@@ -24,6 +24,9 @@
 #include "LegacyStrike/Protocol.hpp"
 
 #include <cstdlib>
+#include <filesystem>
+#include <fstream>
+#include <algorithm>
 #include <enet/enet.h>
 #include <iostream>
 #include <string>
@@ -34,6 +37,39 @@ int main(int argc, char** argv) {
     std::uint16_t port = kDefaultPort;
     int maxPlayers = 16;
     std::string mapFile = assetPath("maps/de_dust2.bsp");
+
+    bool deathmatch = true;
+    int botCount = 10;
+    const auto configPath = std::filesystem::absolute(argv[0]).parent_path() / "server.ini";
+    if (!std::filesystem::exists(configPath)) {
+        std::ofstream config(configPath);
+        config << "[server]\nmode=deathmatch\nbots=10\n";
+    }
+    std::ifstream config(configPath);
+    std::string line, section;
+    while (std::getline(config, line)) {
+        const auto comment = line.find_first_of(";#");
+        if (comment != std::string::npos) line.erase(comment);
+        auto trim = [](std::string value) {
+            const auto first = value.find_first_not_of(" \t\r");
+            if (first == std::string::npos) return std::string{};
+            return value.substr(first, value.find_last_not_of(" \t\r") - first + 1);
+        };
+        line = trim(line);
+        if (!line.empty() && line.front() == '[') { section = line; continue; }
+        if (section != "[server]") continue;
+        const auto eq = line.find('=');
+        if (eq == std::string::npos) continue;
+        const auto key = trim(line.substr(0,eq)), value = trim(line.substr(eq+1));
+        if (key == "mode") {
+            if (value == "deathmatch") deathmatch = true;
+            else if (value == "matchmaking") deathmatch = false;
+            else { std::cerr << "Invalid server mode: " << value << '\n'; return 1; }
+        } else if (key == "bots") {
+            try { botCount = std::clamp(std::stoi(value),0,kMaxPlayers-1); }
+            catch (...) { std::cerr << "Invalid bots setting\n"; return 1; }
+        }
+    }
 
     for (int i = 1; i < argc; ++i) {
         const std::string arg = argv[i];
@@ -55,7 +91,7 @@ int main(int argc, char** argv) {
     }
 
     DedicatedServer server;
-    if (!server.start(port, maxPlayers, mapFile)) {
+    if (!server.start(port, maxPlayers, mapFile, deathmatch, botCount)) {
         enet_deinitialize();
         return 1;
     }
