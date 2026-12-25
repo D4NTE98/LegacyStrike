@@ -53,37 +53,100 @@ bool MenuController::classicDialogButton(const char* label, const ImVec2& size) 
     return result;
 }
 
-MainMenuAction MenuController::renderMainMenu() {
+MainMenuAction MenuController::renderMainMenu(const char* nickname) {
     MainMenuAction action = MainMenuAction::None;
-    ImGuiIO& io = ImGui::GetIO();
+    const auto size = ImGui::GetIO().DisplaySize;
     ImGui::SetNextWindowPos(ImVec2(0, 0));
-    ImGui::SetNextWindowSize(io.DisplaySize);
-    ImGui::SetNextWindowBgAlpha(0.0f);
-    ImGui::Begin("##legacy_main", nullptr,
-        ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoResize |
-        ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoBringToFrontOnFocus);
-
-    const float blockY = (std::max)(40.0f, io.DisplaySize.y - 285.0f);
-    ImGui::SetCursorPos(ImVec2(46.0f, blockY));
-    ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(0.84f, 0.78f, 0.56f, 1.0f));
-    ImGui::SetWindowFontScale(1.70f);
+    ImGui::SetNextWindowSize(size);
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(0, 0));
+    ImGui::PushStyleColor(ImGuiCol_WindowBg, ImVec4(.10f,.15f,.20f,1));
+    ImGui::PushStyleColor(ImGuiCol_ChildBg, ImVec4(.10f,.15f,.20f,.94f));
+    ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(.18f,.25f,.31f,1));
+    ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(.28f,.40f,.49f,1));
+    ImGui::PushStyleColor(ImGuiCol_Border, ImVec4(.32f,.42f,.49f,.65f));
+    ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(.88f,.92f,.95f,1));
+    ImGui::Begin("##legacy_main", nullptr, ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove |
+        ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoScrollbar);
+    auto* draw = ImGui::GetWindowDrawList();
+    draw->AddRectFilledMultiColor(ImVec2(0,0), size, IM_COL32(105,135,153,255),
+        IM_COL32(53,76,94,255), IM_COL32(13,22,31,255), IM_COL32(24,38,49,255));
+    const char* tabs[] = {"HOME","PLAY","INVENTORY","PROFILE","OPTIONS","EXIT"};
+    const float navWidth = (size.x - 5.0f * ImGui::GetStyle().ItemSpacing.x) / 6.0f;
+    for (int i=0;i<6;++i) {
+        if(i) ImGui::SameLine();
+        ImGui::PushStyleColor(ImGuiCol_Button, i==mainTab_ ? ImVec4(.30f,.44f,.55f,1) : ImVec4(.12f,.18f,.24f,1));
+        if(ImGui::Button(tabs[i],ImVec2(navWidth,48))) {
+            if(i==1) action=MainMenuAction::Servers;
+            else if(i==4) action=MainMenuAction::Settings;
+            else if(i==5) action=MainMenuAction::Quit;
+            else mainTab_=i;
+        }
+        ImGui::PopStyleColor();
+    }
+    const float margin = (std::max)(16.0f,size.x*.09f);
+    const float width = size.x-2*margin;
+    ImGui::SetCursorPos(ImVec2(margin,75));
+    ImGui::SetWindowFontScale(1.3f);
     ImGui::TextUnformatted("LEGACYSTRIKE");
     ImGui::SetWindowFontScale(1.0f);
-    ImGui::PopStyleColor();
-    ImGui::SetCursorPosX(48.0f);
-    ImGui::TextColored(ImVec4(0.48f, 0.49f, 0.42f, 1.0f), "classic tactical multiplayer");
-    ImGui::Dummy(ImVec2(0.0f, 8.0f));
-
-    ImGui::SetCursorPosX(48.0f);
-    if (classicMenuItem("GRAJ / SERWERY")) action = MainMenuAction::Servers;
-    ImGui::SetCursorPosX(48.0f);
-    if (classicMenuItem("USTAWIENIA")) action = MainMenuAction::Settings;
-    ImGui::SetCursorPosX(48.0f);
-    if (classicMenuItem("WYJSCIE")) action = MainMenuAction::Quit;
-
-    ImGui::SetCursorPos(ImVec2(48.0f, io.DisplaySize.y - 30.0f));
-    ImGui::TextColored(ImVec4(0.36f, 0.37f, 0.32f, 1.0f), "LegacyStrike 0.4.0  |  open source prototype");
+    ImGui::SetCursorPos(ImVec2(margin,120));
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding,ImVec2(16,16));
+    const float height=(std::max)(160.0f,size.y-160);
+    const float sidebar=width*.30f;
+    ImGui::BeginChild("##profile_side",ImVec2(sidebar,height),true,ImGuiWindowFlags_AlwaysUseWindowPadding);
+    ImGui::TextColored(ImVec4(.53f,.76f,.91f,1),"PLAYER PROFILE");
+    ImGui::Separator();
+    ImGui::TextUnformatted(nickname && *nickname ? nickname : "Player");
+    ImGui::TextColored(ImVec4(.87f,.73f,.39f,1),"UNRANKED");
+    ImGui::ProgressBar(0.0f,ImVec2(-1,8),"");
+    ImGui::TextDisabled("Ranked progression unavailable");
+    ImGui::Spacing();
+    ImGui::Separator();
+    ImGui::TextUnformatted("LOADOUT");
+    ImGui::TextUnformatted("AK-47 / Desert Eagle / Knife");
+    if(ImGui::Button("Open inventory",ImVec2(-1,36))) mainTab_=2;
+    if(ImGui::Button("View profile",ImVec2(-1,36))) mainTab_=3;
+    ImGui::EndChild();
+    ImGui::SameLine();
+    ImGui::BeginChild("##dashboard_body",ImVec2(width-sidebar-ImGui::GetStyle().ItemSpacing.x,height),true,ImGuiWindowFlags_AlwaysUseWindowPadding);
+    if(mainTab_==2) {
+        ImGui::TextUnformatted("INVENTORY");
+        ImGui::Separator();
+        const char* weapons[]={"AK-47","Desert Eagle","Knife"};
+        for(int i=0;i<3;++i) {
+            if(i) ImGui::SameLine();
+            ImGui::PushID(i);
+            if(ImGui::Selectable(weapons[i],inventorySelection_==i,0,ImVec2(ImGui::GetContentRegionAvail().x/(3-i),65))) inventorySelection_=i;
+            ImGui::PopID();
+        }
+        ImGui::Spacing();
+        ImGui::Text("%s | Default",weapons[inventorySelection_]);
+        ImGui::TextDisabled("Original model");
+        ImGui::TextWrapped("Custom skin support is planned. Default weapons are currently available.");
+    } else if(mainTab_==3) {
+        ImGui::TextUnformatted("PROFILE / RANK");
+        ImGui::Separator();
+        ImGui::Text("Nickname: %s",nickname && *nickname ? nickname : "Player");
+        ImGui::TextUnformatted("Competitive rank: Unranked");
+        ImGui::TextDisabled("Online statistics and rank progression are not connected.");
+    } else {
+        ImGui::TextColored(ImVec4(.53f,.76f,.91f,1),"WELCOME TO LEGACYSTRIKE");
+        ImGui::Separator();
+        ImGui::SetWindowFontScale(1.35f);
+        ImGui::TextUnformatted("CLASSIC TACTICAL MULTIPLAYER");
+        ImGui::SetWindowFontScale(1.0f);
+        ImGui::TextWrapped("Explore Dust II, join a server and play with the classic weapon loadout.");
+        if(ImGui::Button("PLAY / SERVER BROWSER",ImVec2(-1,56))) action=MainMenuAction::Servers;
+        ImGui::Spacing();
+        ImGui::Separator();
+        ImGui::TextUnformatted("DEVELOPMENT UPDATE");
+        ImGui::TextWrapped("Graphics and materials: HDR lighting, cascaded shadows and improved texture loading.");
+    }
+    ImGui::EndChild();
+    ImGui::PopStyleVar();
     ImGui::End();
+    ImGui::PopStyleColor(6);
+    ImGui::PopStyleVar();
     return action;
 }
 
