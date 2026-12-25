@@ -232,6 +232,16 @@ vec3 bright(vec2 uv) {
 void main(){
     vec2 uv=gl_TexCoord[0].xy;
     vec3 c=max(texture2D(scene,uv).rgb,vec3(0.0));
+    vec3 n=texture2D(scene,uv+vec2(0.0,pixel.y)).rgb;
+    vec3 e=texture2D(scene,uv+vec2(pixel.x,0.0)).rgb;
+    vec3 w=texture2D(scene,uv-vec2(pixel.x,0.0)).rgb;
+    vec3 south=texture2D(scene,uv-vec2(0.0,pixel.y)).rgb;
+    vec3 weights=vec3(0.2126,0.7152,0.0722);
+    float horizontal=abs(dot(e-w,weights));
+    float vertical=abs(dot(n-south,weights));
+    float contrast=max(horizontal,vertical);
+    float edge=smoothstep(0.08,0.35,contrast)*0.35;
+    c=mix(c,horizontal>vertical?(e+w)*0.5:(n+south)*0.5,edge);
     float d=linearDepth(uv);
     float occlusion=0.0;
     vec3 bloom=bright(uv)*0.20;
