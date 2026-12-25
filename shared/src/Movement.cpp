@@ -114,7 +114,7 @@ bool tryHorizontal(MovementState& st, const glm::vec3& delta, const Map& map, co
 
     const glm::vec3 upTarget = start + glm::vec3(0.0f, c.stepHeight, 0.0f);
     const glm::vec3 up = map.tracePlayerMove(start, upTarget);
-    if (up.y - start.y < c.stepHeight * 0.80f) {
+    if (!st.grounded || up.y - start.y < 0.02f) {
         st.position = reached;
         return false;
     }
@@ -125,7 +125,7 @@ bool tryHorizontal(MovementState& st, const glm::vec3& delta, const Map& map, co
 
     const float acrossErr = std::hypot(across.x - target.x, across.z - target.z);
     const float reachedErr = std::hypot(reached.x - target.x, reached.z - target.z);
-    if (acrossErr < reachedErr) {
+    if (acrossErr + 0.001f < reachedErr && down.y <= start.y + c.stepHeight + 0.01f && map.isGrounded(down, 0.06f)) {
         st.position = down;
         return true;
     }
