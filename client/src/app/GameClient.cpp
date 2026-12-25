@@ -396,6 +396,7 @@ void GameClient::updateInGame(float dt) {
 
     std::uint16_t buttons = 0;
     if (jumpDown) buttons |= ButtonJump;
+    if (autoBhop_) buttons |= ButtonAutoBhop;
     if (primaryDown) buttons |= ButtonFire;
     if (altDown) buttons |= ButtonAltFire;
     if (reloadDown) buttons |= ButtonReload;
@@ -449,7 +450,10 @@ void GameClient::updateInGame(float dt) {
         localInput.jump = jumpDown;
         localInput.duck = duckDown;
         localInput.autoGroundStrafe = developerMode() && autoGroundStrafe_;
-        simulateMovement(predictedMovement_, localInput, dt, map_);
+        MovementConfig movementConfig{};
+        movementConfig.autoBunnyHop = autoBhop_;
+        movementConfig.legacyGroundStrafe = localInput.autoGroundStrafe;
+        simulateMovement(predictedMovement_, localInput, dt, map_, movementConfig);
     } else if (!matchRunning) {
         predictedMovement_.velocity = glm::vec3(0.0f);
     }
