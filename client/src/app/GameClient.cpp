@@ -593,11 +593,11 @@ void GameClient::render() {
         renderer_.drawWorld(map_);
         renderer_.drawPlayers(renderSnapshot_, network_.localPlayerId(), thirdPerson_ && developerMode());
         renderer_.drawEffects(effects_);
+        renderer_.finish3D();
         if (screen_ == Screen::InGame && !overview) {
             if (!thirdPerson_ || !developerMode()) {
                 renderer_.drawViewWeapon(selectedWeapon_, weaponController_.playback(glfwGetTime()), leftHand_);
             }
-            renderer_.finish3D();
             const float speed = std::sqrt(predictedMovement_.velocity.x * predictedMovement_.velocity.x + predictedMovement_.velocity.z * predictedMovement_.velocity.z);
             float spreadVisual = selectedWeapon_ == WeaponId::Knife ? 0.0f : spreadForState(selectedWeapon_, predictedMovement_.grounded, predictedMovement_.ducked, speed);
             spreadVisual += std::abs(viewPunchPitch_) * 0.20f;
@@ -605,7 +605,6 @@ void GameClient::render() {
             renderer_.drawFlashlightOverlay(width, height, flashlight_);
         }
 
-        renderer_.finish3D();
         if (!overview) {
             hud_.renderHud(network_, localSnapshot(), selectedWeapon_);
             radar_.render(mapPreviewTexture_, map_, renderSnapshot_, network_.localPlayerId());
